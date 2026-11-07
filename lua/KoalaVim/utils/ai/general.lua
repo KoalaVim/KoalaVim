@@ -1111,6 +1111,40 @@ local function editor_return_target(agent_pane, origin_win)
 	return chan and { chan = chan } or nil
 end
 
+--- Move focus from the agent's herdr pane to Neovim's pane before editing.
+--- Herdr keeps a tab zoomed when focus moves between panes, so unzoom the agent
+--- first; otherwise Neovim inherits the zoom.
+---@param agent_pane? string
+---@return boolean restore_zoom whether the agent pane was zoomed and should be re-zoomed
+local function herdr_enter_editor(agent_pane)
+	if not agent_pane then
+		return false
+	end
+	local restore_zoom = false
+	local util = require('sidekick.util')
+	local _, raw = util.exec({ 'herdr', 'pane', 'layout', '--pane', agent_pane }, { notify = false })
+	local ok, data = pcall(vim.json.decode, raw or '')
+	local result = ok and type(data) == 'table' and data.result
+	local layout = type(result) == 'table' and result.layout
+	if type(layout) == 'table' and layout.zoomed then
+		restore_zoom = util.exec({ 'herdr', 'pane', 'zoom', agent_pane, '--off' }, { notify = false }) ~= nil
+	end
+	herdr_focus_pane(vim.env.HERDR_PANE_ID)
+	return restore_zoom
+end
+
+--- Hand focus back to the agent's herdr pane, restoring its zoom if we removed it.
+---@param agent_pane string
+---@param restore_zoom boolean
+local function herdr_leave_editor(agent_pane, restore_zoom)
+	if restore_zoom then
+		-- Zooming the explicit pane also focuses it.
+		require('sidekick.util').exec({ 'herdr', 'pane', 'zoom', agent_pane, '--on' }, { notify = false })
+	else
+		herdr_focus_pane(agent_pane)
+	end
+end
+
 --- Open phase for Claude: edit a scratch copy and return at once, so Claude is released
 --- and keeps rendering. The edited text goes back through a second `$EDITOR` call (see
 --- `write_editor_return`), triggered by Ctrl-G when the split closes.
@@ -1118,9 +1152,7 @@ end
 ---@param agent_pane? string
 ---@return string
 local function open_claude_prompt(file, agent_pane)
-	if agent_pane then
-		herdr_focus_pane(vim.env.HERDR_PANE_ID)
-	end
+	local restore_zoom = herdr_enter_editor(agent_pane)
 
 	local origin_win = vim.api.nvim_get_current_win()
 	local origin_mode = vim.fn.mode()
@@ -1155,7 +1187,7 @@ local function open_claude_prompt(file, agent_pane)
 				end
 
 				if agent_pane then
-					herdr_focus_pane(agent_pane)
+					herdr_leave_editor(agent_pane, restore_zoom)
 					return
 				end
 
@@ -1200,9 +1232,7 @@ function M.open_editor_file(file, pipe, caller_pane)
 		return open_claude_prompt(file, agent_pane)
 	end
 
-	if agent_pane then
-		herdr_focus_pane(vim.env.HERDR_PANE_ID)
-	end
+	local restore_zoom = herdr_enter_editor(agent_pane)
 
 	local origin_win = vim.api.nvim_get_current_win()
 	local origin_mode = vim.fn.mode()
@@ -1243,7 +1273,7 @@ function M.open_editor_file(file, pipe, caller_pane)
 				signal_editor_pipe(pipe)
 
 				if agent_pane then
-					herdr_focus_pane(agent_pane)
+					herdr_leave_editor(agent_pane, restore_zoom)
 					return
 				end
 
