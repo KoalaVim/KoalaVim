@@ -37,7 +37,7 @@ expr="v:lua.require('KoalaVim.utils.ai.general').open_editor_file($(vim_quote "$
 
 # --headless: the CLI hands its terminal to $EDITOR, so a plain client would start a TUI and
 # wait ~1s for answers to its terminal queries before sending the RPC.
-if ! remote_out=$(nvim --headless --server "$NVIM" --remote-expr "$expr" 2>&1); then
+if ! remote_out=$("${SIDEKICK_NVIM:-nvim}" --headless --server "$NVIM" --remote-expr "$expr" 2>&1); then
 	printf 'sidekick-editor-proxy: nvim --remote-expr failed (NVIM=%s): %s\n' "$NVIM" "$remote_out" >&2
 	exit 1
 fi
