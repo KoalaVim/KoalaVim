@@ -374,6 +374,12 @@ table.insert(M, {
 				return require('KoalaVim.utils.plugins.navigator_herdr'):new()
 			end)
 			opts.mux = ok and herdr or 'auto'
+		-- Herdr desktop app: its terminals run in herdr-core, which sets HC_TERMINAL_ID.
+		elseif vim.env.HC_TERMINAL_ID ~= nil and vim.env.HC_TERMINAL_ID ~= '' then
+			local ok, herdr_app = pcall(function()
+				return require('KoalaVim.utils.plugins.navigator_herdr_app'):new()
+			end)
+			opts.mux = ok and herdr_app or 'auto'
 		-- Navigator ships no zellij backend. Checked before 'auto' detection because
 		-- zellij nested inside wezterm sets both $ZELLIJ and TERM_PROGRAM=WezTerm,
 		-- and the innermost multiplexer owns the pane we live in.
