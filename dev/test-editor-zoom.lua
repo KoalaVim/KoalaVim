@@ -124,7 +124,11 @@ vim.system = function(cmd, _, on_exit)
 	if on_exit then
 		on_exit({ code = 0 })
 	end
-	return { wait = function() return { code = 0 } end }
+	return {
+		wait = function()
+			return { code = 0 }
+		end,
+	}
 end
 calls = {}
 local app_file = vim.fn.tempname()
@@ -135,10 +139,13 @@ assert(vim.wait(1000, function()
 end, 10))
 assert(vim.deep_equal(app, { 'herdr-app do nvim-aware.editor_enter:t2:t1' }), vim.inspect(app))
 vim.cmd.quit()
-assert(vim.deep_equal(app, {
-	'herdr-app do nvim-aware.editor_enter:t2:t1',
-	'herdr-app do nvim-aware.editor_leave:t2:t1',
-}), vim.inspect(app))
+assert(
+	vim.deep_equal(app, {
+		'herdr-app do nvim-aware.editor_enter:t2:t1',
+		'herdr-app do nvim-aware.editor_leave:t2:t1',
+	}),
+	vim.inspect(app)
+)
 -- A tool in a Neovim terminal inherits Neovim's terminal id: edited in place, no app calls.
 app = {}
 general.open_editor_file(app_file, 'self-pipe', 't1')

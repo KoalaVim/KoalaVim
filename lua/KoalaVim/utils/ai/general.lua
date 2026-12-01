@@ -1202,9 +1202,10 @@ end
 ---@return integer handled
 function M.edit_herdr_pane(pane_id)
 	if owned_herdr_session(pane_id) then
-		return require('sidekick.util').exec({ 'herdr', 'pane', 'send-keys', pane_id, HERDR_CTRL_G }, { notify = false })
-				and 1
-			or 0
+		return require('sidekick.util').exec(
+			{ 'herdr', 'pane', 'send-keys', pane_id, HERDR_CTRL_G },
+			{ notify = false }
+		) and 1 or 0
 	end
 	return 0
 end
