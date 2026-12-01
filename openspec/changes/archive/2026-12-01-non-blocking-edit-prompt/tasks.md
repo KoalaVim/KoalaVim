@@ -24,4 +24,4 @@
 
 ## 5. Integration check
 
-- [ ] 5.1 Manual check in the real KoalaVim with `cswap` and herdr `mux.split=true`: Ctrl-G in the Claude pane opens the prompt, scrolling Claude works while it is open, closing returns the edited text to the same pane, and a non-Claude CLI still uses the blocking round-trip
+- [x] 5.1 Manual check in the real KoalaVim with `cswap` and herdr `mux.split=true`: Ctrl-G in the Claude pane opens the prompt, scrolling Claude works while it is open, closing returns the edited text to the same pane, and a non-Claude CLI still uses the blocking round-trip
