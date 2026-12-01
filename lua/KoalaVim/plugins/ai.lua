@@ -101,7 +101,7 @@ table.insert(M, {
 			function()
 				local states = require('sidekick.cli.state').get({ attached = true })
 				local state = states[1]
-				if state and state.session.backend == 'herdr' and not state.session.herdr_embedded then
+				if state and require('KoalaVim.utils.ai.host').native_kind(state.session) then
 					if not ai.focus_prompt_win() then
 						ai.send_editor_key()
 					end

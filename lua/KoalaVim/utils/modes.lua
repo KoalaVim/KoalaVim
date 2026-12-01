@@ -74,7 +74,7 @@ local function ai_mode(args)
 
 	general.with_default_tool(function(opts)
 		require('sidekick.cli.state').with(function(state, _, created)
-			if state.session.backend == 'herdr' and not state.terminal then
+			if (state.session.backend == 'herdr' or state.session.backend == 'herdr_app') and not state.terminal then
 				if vim.env.KOALA_MODE == 'ai' and vim.bo.filetype ~= 'alpha' then
 					require('alpha').start(false)
 				end

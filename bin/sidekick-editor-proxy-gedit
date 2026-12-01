@@ -9,12 +9,22 @@ set -euo pipefail
 # Looking like gedit keeps Claude's conversation on screen while the prompt is edited
 # in Neovim. Unlike `code`/`subl`, gedit gets no extra `-g file:line` arguments.
 
+# Where this call comes from: a herdr pane, or a Herdr app (herdr-core) terminal.
+caller=""
+socket_key=""
+if [[ -n "${HERDR_PANE_ID:-}" ]]; then
+	caller=$HERDR_PANE_ID
+	socket_key=${HERDR_SOCKET_PATH:-default}
+elif [[ -n "${HC_TERMINAL_ID:-}" ]]; then
+	caller=$HC_TERMINAL_ID
+	socket_key=${HC_TERMINAL_SOCKET:-default}
+fi
+
 # A native pane keeps the environment of its first host. Sidekick updates this
 # per-pane endpoint whenever a new Neovim attaches to the running agent.
-if [[ -n "${HERDR_PANE_ID:-}" ]]; then
-	socket_key=${HERDR_SOCKET_PATH:-default}
+if [[ -n "$caller" ]]; then
 	socket_key=${socket_key//[^a-zA-Z0-9_.-]/_}
-	pane_key=${HERDR_PANE_ID//[^a-zA-Z0-9_.-]/_}
+	pane_key=${caller//[^a-zA-Z0-9_.-]/_}
 	host_file="${XDG_CACHE_HOME:-$HOME/.cache}/sidekick/editor-hosts/$socket_key/$pane_key"
 	if [[ -r "$host_file" ]]; then
 		{
@@ -47,8 +57,8 @@ vim_quote() {
 	printf "'%s'" "$s"
 }
 
-# HERDR_PANE_ID is the caller's pane, so Neovim can focus itself and hand focus back on close.
-expr="v:lua.require('KoalaVim.utils.ai.general').open_editor_file($(vim_quote "$FILE"), $(vim_quote "$PIPE"), $(vim_quote "${HERDR_PANE_ID:-}"))"
+# The caller's pane/terminal, so Neovim can focus itself and hand focus back on close.
+expr="v:lua.require('KoalaVim.utils.ai.general').open_editor_file($(vim_quote "$FILE"), $(vim_quote "$PIPE"), $(vim_quote "$caller"))"
 
 # --headless: the CLI hands its terminal to $EDITOR, so a plain client would start a TUI and
 # wait ~1s for answers to its terminal queries before sending the RPC.

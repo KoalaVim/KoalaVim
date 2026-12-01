@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory(prefix='proxy-test-') as d:
       end }
     end
     ''')
-    host_env = dict(os.environ, XDG_CACHE_HOME=str(root / 'cache'), HERDR_SOCKET_PATH=str(root / 'herdr.sock'))
+    host_env = dict(os.environ, XDG_CACHE_HOME=str(root / 'cache'), HERDR_SOCKET_PATH=str(root / 'herdr.sock'), HC_TERMINAL_SOCKET=str(root / 'hc.sock'))
     server = subprocess.Popen([nvim, '--headless', '-u', str(init), '--listen', socket], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=host_env)
     try:
         for _ in range(100):
@@ -39,6 +39,18 @@ with tempfile.TemporaryDirectory(prefix='proxy-test-') as d:
         subprocess.run([proxy, str(target)], env=env, check=True, timeout=10)
         assert target.read_text() == 'edited\n'
         print('Proxy RPC, FIFO completion and reattachment with stale socket/executable passed')
+        # herdr-app: the agent's core terminal (HC_TERMINAL_ID) names the caller and its host file.
+        app_env = {k: v for k, v in os.environ.items() if not k.startswith('HERDR_')}
+        app_env.update(NVIM=str(root / 'dead-host.sock'), SIDEKICK_NVIM='/missing/old/nvim', PATH='/usr/bin:/bin',
+                       XDG_CACHE_HOME=host_env['XDG_CACHE_HOME'], HC_TERMINAL_ID='test-pane',
+                       HC_TERMINAL_SOCKET=host_env['HC_TERMINAL_SOCKET'])
+        subprocess.run([nvim, '--server', socket, '--remote-expr',
+                        "luaeval(\"require('sidekick.cli.session.herdr_app').publish_editor_host({hc_terminal='test-pane'})\")"],
+                       check=True, capture_output=True, timeout=10)
+        target.write_text('before herdr-app')
+        subprocess.run([proxy, str(target)], env=app_env, check=True, timeout=10)
+        assert target.read_text() == 'edited\n'
+        print('herdr-app: proxy finds the host Neovim through the core terminal endpoint')
     finally:
         server.terminate()
         server.communicate(timeout=5)

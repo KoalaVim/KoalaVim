@@ -925,8 +925,12 @@ end
 --- Send Ctrl+G to trigger $EDITOR.
 function M.send_editor_key()
 	require('sidekick.cli.state').with(function(state)
-		if state.session.backend == 'herdr' and not state.session.herdr_embedded then
-			require('sidekick.util').exec({ 'herdr', 'pane', 'send-keys', state.session.herdr_pane_id, 'ctrl+g' })
+		local native, kind = require('KoalaVim.utils.ai.host').native_id(state.session)
+		if kind == 'herdr' then
+			require('sidekick.util').exec({ 'herdr', 'pane', 'send-keys', native, 'ctrl+g' })
+			return
+		elseif kind then
+			require('KoalaVim.utils.ai.host').send_ctrl_g(native, kind)
 			return
 		end
 		if state.terminal then
@@ -955,28 +959,6 @@ local function signal_editor_pipe(pipe)
 	else
 		pcall(vim.system, { 'sh', '-c', 'echo done > ' .. vim.fn.shellescape(pipe) })
 	end
-end
-
---- Focus a herdr pane by id via herdr's control socket. No-op outside herdr.
----@param pane_id? string
-local function herdr_focus_pane(pane_id)
-	local socket = vim.env.HERDR_SOCKET_PATH
-	if not pane_id or pane_id == '' or not socket or socket == '' then
-		return
-	end
-	local pipe = vim.uv.new_pipe(false)
-	if not pipe then
-		return
-	end
-	pipe:connect(socket, function(err)
-		if err then
-			return pipe:close()
-		end
-		local req = { id = 'koala.editor', method = 'pane.focus', params = { pane_id = pane_id } }
-		pipe:write(vim.json.encode(req) .. '\n', function()
-			pipe:close()
-		end)
-	end)
 end
 
 -- Marker the editor proxy looks for (as a substring) to exit without waiting on its FIFO
@@ -1047,7 +1029,7 @@ local function send_ctrl_g(target)
 		return (pcall(vim.api.nvim_chan_send, target.chan, '\x07'))
 	end
 	if target.pane then
-		return (pcall(vim.system, { 'herdr', 'pane', 'send-keys', target.pane, HERDR_CTRL_G }))
+		return require('KoalaVim.utils.ai.host').send_ctrl_g(target.pane)
 	end
 	return false
 end
@@ -1111,38 +1093,12 @@ local function editor_return_target(agent_pane, origin_win)
 	return chan and { chan = chan } or nil
 end
 
---- Move focus from the agent's herdr pane to Neovim's pane before editing.
---- Herdr keeps a tab zoomed when focus moves between panes, so unzoom the agent
---- first; otherwise Neovim inherits the zoom.
----@param agent_pane? string
----@return boolean restore_zoom whether the agent pane was zoomed and should be re-zoomed
-local function herdr_enter_editor(agent_pane)
-	if not agent_pane then
-		return false
-	end
-	local restore_zoom = false
-	local util = require('sidekick.util')
-	local _, raw = util.exec({ 'herdr', 'pane', 'layout', '--pane', agent_pane }, { notify = false })
-	local ok, data = pcall(vim.json.decode, raw or '')
-	local result = ok and type(data) == 'table' and data.result
-	local layout = type(result) == 'table' and result.layout
-	if type(layout) == 'table' and layout.zoomed then
-		restore_zoom = util.exec({ 'herdr', 'pane', 'zoom', agent_pane, '--off' }, { notify = false }) ~= nil
-	end
-	herdr_focus_pane(vim.env.HERDR_PANE_ID)
-	return restore_zoom
+local function host_enter_editor(agent_pane)
+	return require('KoalaVim.utils.ai.host').enter_editor(agent_pane)
 end
 
---- Hand focus back to the agent's herdr pane, restoring its zoom if we removed it.
----@param agent_pane string
----@param restore_zoom boolean
-local function herdr_leave_editor(agent_pane, restore_zoom)
-	if restore_zoom then
-		-- Zooming the explicit pane also focuses it.
-		require('sidekick.util').exec({ 'herdr', 'pane', 'zoom', agent_pane, '--on' }, { notify = false })
-	else
-		herdr_focus_pane(agent_pane)
-	end
+local function host_leave_editor(agent_pane, restore_zoom)
+	require('KoalaVim.utils.ai.host').leave_editor(agent_pane, restore_zoom)
 end
 
 --- Open phase for Claude: edit a scratch copy and return at once, so Claude is released
@@ -1152,7 +1108,7 @@ end
 ---@param agent_pane? string
 ---@return string
 local function open_claude_prompt(file, agent_pane)
-	local restore_zoom = herdr_enter_editor(agent_pane)
+	local restore_zoom = host_enter_editor(agent_pane)
 
 	local origin_win = vim.api.nvim_get_current_win()
 	local origin_mode = vim.fn.mode()
@@ -1187,7 +1143,7 @@ local function open_claude_prompt(file, agent_pane)
 				end
 
 				if agent_pane then
-					herdr_leave_editor(agent_pane, restore_zoom)
+					host_leave_editor(agent_pane, restore_zoom)
 					return
 				end
 
@@ -1259,18 +1215,19 @@ end
 --- Claude temp files use a non-blocking open/return exchange instead (returns the done marker).
 ---@param file string
 ---@param pipe string
----@param caller_pane? string herdr pane the `$EDITOR` call came from
+---@param caller_pane? string pane (herdr) or terminal (herdr-app) the `$EDITOR` call came from
 ---@return string
 function M.open_editor_file(file, pipe, caller_pane)
 	local conf = require('KoalaVim').conf
 	local mux_editor = conf and conf.ai and conf.ai.mux and conf.ai.mux.editor
-	if mux_editor and caller_pane and caller_pane ~= '' and caller_pane ~= vim.env.HERDR_PANE_ID then
+	local host = require('KoalaVim.utils.ai.host')
+	-- An agent in another pane keeps focus there; move it to Neovim's pane and back on close
+	local agent_pane = host.agent_of(caller_pane)
+	if mux_editor and agent_pane and host.kind() == 'herdr' then
 		if require('KoalaVim.utils.ai.mux_editor').open(file, pipe, caller_pane, mux_editor) then
 			return ''
 		end
 	end
-	-- An agent in another herdr pane keeps focus there; move it to Neovim's pane and back on close
-	local agent_pane = caller_pane and caller_pane ~= '' and caller_pane ~= vim.env.HERDR_PANE_ID and caller_pane or nil
 
 	-- Claude: non-blocking two-phase exchange (the FIFO is unused, the proxy exits on the marker)
 	if is_claude_prompt_file(file) then
@@ -1280,7 +1237,7 @@ function M.open_editor_file(file, pipe, caller_pane)
 		return open_claude_prompt(file, agent_pane)
 	end
 
-	local restore_zoom = herdr_enter_editor(agent_pane)
+	local restore_zoom = host_enter_editor(agent_pane)
 
 	local origin_win = vim.api.nvim_get_current_win()
 	local origin_mode = vim.fn.mode()
@@ -1354,7 +1311,7 @@ function M.open_editor_file(file, pipe, caller_pane)
 				signal_editor_pipe(pipe)
 
 				if agent_pane then
-					herdr_leave_editor(agent_pane, restore_zoom)
+					host_leave_editor(agent_pane, restore_zoom)
 					return
 				end
 
@@ -1446,7 +1403,7 @@ function M.zoom_herdr(state, enabled)
 	if not state then
 		state = require('sidekick.cli.state').get({ attached = true })[1]
 	end
-	if state and state.session.backend == 'herdr' and not state.session.herdr_embedded then
+	if state and require('KoalaVim.utils.ai.host').native_kind(state.session) then
 		return state.session:zoom(enabled)
 	end
 	return false
@@ -1456,7 +1413,7 @@ end
 ---@param enabled? boolean
 function M.zoom_sidekick(state, enabled)
 	state = state or require('sidekick.cli.state').get({ attached = true })[1]
-	if state and state.session.backend == 'herdr' and not state.session.herdr_embedded then
+	if state and require('KoalaVim.utils.ai.host').native_kind(state.session) then
 		M.zoom_herdr(state, enabled)
 		return
 	end
@@ -1525,7 +1482,7 @@ local MAX_RATIO = 0.95
 
 function M.toggle_max()
 	local state = require('sidekick.cli.state').get({ attached = true })[1]
-	if state and state.session.backend == 'herdr' and not state.session.herdr_embedded then
+	if state and require('KoalaVim.utils.ai.host').native_kind(state.session) then
 		state.session:zoom()
 		return
 	end

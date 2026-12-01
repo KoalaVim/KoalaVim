@@ -24,9 +24,10 @@ local function stub_upvalue(name, replacement)
 	end
 	error('Missing upvalue: ' .. name)
 end
-stub_upvalue('herdr_focus_pane', function(pane)
+local host = require('KoalaVim.utils.ai.host')
+host.focus = function(pane)
 	calls[#calls + 1] = { 'focus', pane }
-end)
+end
 stub_upvalue('open_prompt_win', function(buf)
 	vim.cmd.vsplit()
 	vim.api.nvim_win_set_buf(0, buf)
@@ -36,6 +37,7 @@ stub_upvalue('setup_prompt_split', function() end)
 stub_upvalue('signal_editor_pipe', function()
 	calls[#calls + 1] = { 'signal' }
 end)
+vim.env.HC_TERMINAL_ID = nil
 vim.env.HERDR_PANE_ID = 'editor'
 for _, initial_zoom in ipairs({ true, false }) do
 	calls, zoomed = {}, initial_zoom
@@ -111,3 +113,40 @@ for _, command in ipairs({ 'quit', 'wq' }) do
 	vim.fn.delete(prompt_file)
 end
 print('Closing the last proxy with split-close, :q, or :wq applies the edit and returns to Alpha')
+
+-- herdr-app: the nvim-aware mod handles zoom; Neovim names the agent and itself.
+vim.env.HERDR_PANE_ID = nil
+vim.env.HC_TERMINAL_ID = 't1'
+local system = vim.system
+local app = {}
+vim.system = function(cmd, _, on_exit)
+	app[#app + 1] = table.concat(cmd, ' ')
+	if on_exit then
+		on_exit({ code = 0 })
+	end
+	return { wait = function() return { code = 0 } end }
+end
+calls = {}
+local app_file = vim.fn.tempname()
+vim.fn.writefile({ 'prompt' }, app_file)
+general.open_editor_file(app_file, 'app-pipe', 't2')
+assert(vim.wait(1000, function()
+	return vim.api.nvim_get_current_buf() == vim.fn.bufnr(app_file)
+end, 10))
+assert(vim.deep_equal(app, { 'herdr-app do nvim-aware.editor_enter:t2:t1' }), vim.inspect(app))
+vim.cmd.quit()
+assert(vim.deep_equal(app, {
+	'herdr-app do nvim-aware.editor_enter:t2:t1',
+	'herdr-app do nvim-aware.editor_leave:t2:t1',
+}), vim.inspect(app))
+-- A tool in a Neovim terminal inherits Neovim's terminal id: edited in place, no app calls.
+app = {}
+general.open_editor_file(app_file, 'self-pipe', 't1')
+assert(vim.wait(1000, function()
+	return vim.api.nvim_get_current_buf() == vim.fn.bufnr(app_file)
+end, 10))
+vim.cmd.quit()
+assert(#app == 0, vim.inspect(app))
+vim.system = system
+vim.fn.delete(app_file)
+print('herdr-app: the mod takes the editor round-trip; a Neovim-terminal tool edits in place')
