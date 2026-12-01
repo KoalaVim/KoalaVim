@@ -20,11 +20,18 @@ try {
 
     $expr = "v:lua.require('KoalaVim.utils.ai.general').open_editor_file($vimFile, $vimSignal)"
 
-    $out = & nvim --server $env:NVIM --remote-expr $expr 2>&1
+    # --headless: the CLI hands its terminal to $EDITOR, so a plain client would start a TUI and
+    # wait ~1s for answers to its terminal queries before sending the RPC.
+    $out = & nvim --headless --server $env:NVIM --remote-expr $expr 2>&1
     if ($LASTEXITCODE -ne 0) {
         [Console]::Error.WriteLine("sidekick-editor-proxy: nvim --remote-expr failed (NVIM=$($env:NVIM)): $out")
         exit 1
     }
+
+    # Neovim completed the exchange synchronously (nothing to wait for). Match a contained
+    # marker, not equality, in case the client still wraps its output in terminal escape
+    # sequences. The finally block still cleans up.
+    if ("$out" -like '*__KOALA_EDITOR_DONE__*') { exit 0 }
 
     while (-not (Test-Path -LiteralPath $signalFile)) {
         Start-Sleep -Milliseconds 100

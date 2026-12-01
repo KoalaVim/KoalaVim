@@ -35,9 +35,18 @@ vim_quote() {
 # HERDR_PANE_ID is the caller's pane, so Neovim can focus itself and hand focus back on close.
 expr="v:lua.require('KoalaVim.utils.ai.general').open_editor_file($(vim_quote "$FILE"), $(vim_quote "$PIPE"), $(vim_quote "${HERDR_PANE_ID:-}"))"
 
-if ! remote_out=$(nvim --server "$NVIM" --remote-expr "$expr" 2>&1); then
+# --headless: the CLI hands its terminal to $EDITOR, so a plain client would start a TUI and
+# wait ~1s for answers to its terminal queries before sending the RPC.
+if ! remote_out=$(nvim --headless --server "$NVIM" --remote-expr "$expr" 2>&1); then
 	printf 'sidekick-editor-proxy: nvim --remote-expr failed (NVIM=%s): %s\n' "$NVIM" "$remote_out" >&2
 	exit 1
+fi
+
+# Neovim completed the exchange synchronously (nothing to wait for). Match a contained
+# marker, not equality, in case the client still wraps its output in terminal escape
+# sequences. The EXIT trap still removes the FIFO.
+if [[ "$remote_out" == *__KOALA_EDITOR_DONE__* ]]; then
+	exit 0
 fi
 
 # Neovim writes a byte to unblock; read returns non-zero on EOF without a newline.

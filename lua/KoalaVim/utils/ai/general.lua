@@ -971,9 +971,211 @@ local function herdr_focus_pane(pane_id)
 	end)
 end
 
+-- Marker the editor proxy looks for (as a substring) to exit without waiting on its FIFO
+local EDITOR_DONE = '__KOALA_EDITOR_DONE__'
+-- Claude calls $EDITOR back within tens of ms of our Ctrl-G; this is the give-up point
+local RETURN_TIMEOUT_MS = 2000
+-- herdr key name (same syntax as `herdr agent send-keys <agent> ctrl+c` in herdr's docs)
+local HERDR_CTRL_G = 'ctrl+g'
+
+--- Claude Code names its `$EDITOR` temp files `claude-prompt-<uuid>.md`.
+---@param file string
+---@return boolean
+local function is_claude_prompt_file(file)
+	return vim.fs.basename(file):match('^claude%-prompt%-') ~= nil
+end
+
+---@class KoalaVim.EditorReturnTarget
+---@field chan? integer terminal channel of the Neovim window Claude runs in
+---@field pane? string herdr pane Claude runs in
+
+---@class KoalaVim.EditorReturn
+---@field lines string[]
+---@field target? KoalaVim.EditorReturnTarget
+---@field timer? uv.uv_timer_t
+
+--- The text waiting for Claude's next `$EDITOR` call. A single slot: with only one
+--- return outstanding, the next call is always the one our Ctrl-G caused.
+---@type KoalaVim.EditorReturn?
+local pending_return = nil
+--- Returns from further closed splits, delivered one at a time after the slot frees up.
+---@type KoalaVim.EditorReturn[]
+local return_queue = {}
+
+local deliver_editor_return
+
+--- Free the slot (and its timer), then deliver the next queued return.
+local function release_pending_return()
+	local pending = pending_return
+	pending_return = nil
+	if pending and pending.timer and not pending.timer:is_closing() then
+		pending.timer:stop()
+		pending.timer:close()
+	end
+	local nxt = table.remove(return_queue, 1)
+	if nxt then
+		deliver_editor_return(nxt)
+	end
+end
+
+--- Claude never took the text: warn and keep it in the unnamed register so it isn't lost.
+---@param ret KoalaVim.EditorReturn
+local function expire_editor_return(ret)
+	vim.fn.setreg('"', ret.lines)
+	vim.notify(
+		'Claude did not pick up the edited prompt (is a dialog open?). The text is in the unnamed register ("), paste it with p.',
+		vim.log.levels.WARN
+	)
+end
+
+--- Press Ctrl-G in the pane Claude runs in, so it calls `$EDITOR` again.
+---@param target? KoalaVim.EditorReturnTarget
+---@return boolean sent
+local function send_ctrl_g(target)
+	if not target then
+		return false
+	end
+	if target.chan then
+		return (pcall(vim.api.nvim_chan_send, target.chan, '\x07'))
+	end
+	if target.pane then
+		return (pcall(vim.system, { 'herdr', 'pane', 'send-keys', target.pane, HERDR_CTRL_G }))
+	end
+	return false
+end
+
+---@param ret KoalaVim.EditorReturn
+deliver_editor_return = function(ret)
+	if pending_return then
+		table.insert(return_queue, ret)
+		return
+	end
+	pending_return = ret
+	if not send_ctrl_g(ret.target) then
+		expire_editor_return(ret)
+		return release_pending_return()
+	end
+	ret.timer = assert(vim.uv.new_timer())
+	ret.timer:start(
+		RETURN_TIMEOUT_MS,
+		0,
+		vim.schedule_wrap(function()
+			-- A newer slot owner means this one was already delivered
+			if pending_return == ret then
+				expire_editor_return(ret)
+				release_pending_return()
+			end
+		end)
+	)
+end
+
+--- Return phase: Claude called `$EDITOR` again, so hand it the pending text.
+---@param file string
+---@return string
+local function write_editor_return(file)
+	local pending = pending_return --[[@as KoalaVim.EditorReturn]]
+	-- 'b': no trailing newline, so Claude's input doesn't gain an empty last line
+	local ok, err = pcall(vim.fn.writefile, pending.lines, file, 'b')
+	if not ok then
+		vim.notify('Failed to write editor file: ' .. tostring(err), vim.log.levels.WARN)
+	end
+	release_pending_return()
+	return EDITOR_DONE
+end
+
+--- Where to press Ctrl-G for the edit that is opening now.
+---@param agent_pane? string
+---@param origin_win integer
+---@return KoalaVim.EditorReturnTarget?
+local function editor_return_target(agent_pane, origin_win)
+	if agent_pane then
+		return { pane = agent_pane }
+	end
+	local function term_chan(win)
+		if win and vim.api.nvim_win_is_valid(win) then
+			local buf = vim.api.nvim_win_get_buf(win)
+			if vim.bo[buf].buftype == 'terminal' then
+				return vim.bo[buf].channel
+			end
+		end
+	end
+	local chan = term_chan(origin_win) or term_chan(find_sidekick_terminal_win())
+	return chan and { chan = chan } or nil
+end
+
+--- Open phase for Claude: edit a scratch copy and return at once, so Claude is released
+--- and keeps rendering. The edited text goes back through a second `$EDITOR` call (see
+--- `write_editor_return`), triggered by Ctrl-G when the split closes.
+---@param file string
+---@param agent_pane? string
+---@return string
+local function open_claude_prompt(file, agent_pane)
+	if agent_pane then
+		herdr_focus_pane(vim.env.HERDR_PANE_ID)
+	end
+
+	local origin_win = vim.api.nvim_get_current_win()
+	local origin_mode = vim.fn.mode()
+	local target = editor_return_target(agent_pane, origin_win)
+
+	local ok, lines = pcall(vim.fn.readfile, file)
+	if not ok or #lines == 0 then
+		lines = { '' }
+	end
+	local snapshot = lines
+
+	-- Claude reads and may delete `file` once we return, so the buffer must not be backed by it
+	local bufid = vim.api.nvim_create_buf(false, true)
+	vim.bo[bufid].bufhidden = 'wipe'
+	vim.api.nvim_buf_set_lines(bufid, 0, -1, false, lines)
+
+	vim.schedule(function()
+		if vim.api.nvim_win_is_valid(origin_win) then
+			vim.api.nvim_set_current_win(origin_win)
+		end
+
+		local win_id = open_prompt_win(bufid)
+		setup_prompt_split(bufid, win_id)
+
+		vim.api.nvim_create_autocmd('BufWinLeave', {
+			buffer = bufid,
+			once = true,
+			callback = function()
+				local edited = vim.api.nvim_buf_get_lines(bufid, 0, -1, false)
+				if not vim.deep_equal(edited, snapshot) then
+					deliver_editor_return({ lines = edited, target = target })
+				end
+
+				if agent_pane then
+					herdr_focus_pane(agent_pane)
+					return
+				end
+
+				local term_win = find_sidekick_terminal_win()
+				if not term_win or not vim.api.nvim_win_is_valid(term_win) then
+					term_win = origin_win
+				end
+				if vim.api.nvim_win_is_valid(term_win) then
+					vim.schedule(function()
+						if vim.api.nvim_win_is_valid(term_win) then
+							vim.api.nvim_set_current_win(term_win)
+							if origin_mode == 't' then
+								vim.cmd.startinsert()
+							end
+						end
+					end)
+				end
+			end,
+		})
+	end)
+
+	return EDITOR_DONE
+end
+
 --- Open a CLI `$EDITOR` temp file in a split and signal `pipe` (FIFO) when
 --- the user closes the buffer. Called via `v:lua` from the editor proxy.
 --- Returns immediately so the proxy can attach its FIFO reader before any write.
+--- Claude temp files use a non-blocking open/return exchange instead (returns the done marker).
 ---@param file string
 ---@param pipe string
 ---@param caller_pane? string herdr pane the `$EDITOR` call came from
@@ -981,6 +1183,15 @@ end
 function M.open_editor_file(file, pipe, caller_pane)
 	-- An agent in another herdr pane keeps focus there; move it to Neovim's pane and back on close
 	local agent_pane = caller_pane and caller_pane ~= '' and caller_pane ~= vim.env.HERDR_PANE_ID and caller_pane or nil
+
+	-- Claude: non-blocking two-phase exchange (the FIFO is unused, the proxy exits on the marker)
+	if is_claude_prompt_file(file) then
+		if pending_return then
+			return write_editor_return(file)
+		end
+		return open_claude_prompt(file, agent_pane)
+	end
+
 	if agent_pane then
 		herdr_focus_pane(vim.env.HERDR_PANE_ID)
 	end
