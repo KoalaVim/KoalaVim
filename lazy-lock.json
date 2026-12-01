@@ -19,7 +19,7 @@
   "cmp-lspkind-priority": { "branch": "master", "commit": "fd46ca4182f938fec8153ba0a187cd9fe9fdc9bd" },
   "cmp-nvim-lsp": { "branch": "main", "commit": "cbc7b02bb99fae35cb42f514762b89b5126651ef" },
   "cmp-snippy": { "branch": "master", "commit": "6e39210aa3a74e2bf6462f492eaf0d436cd2b7d3" },
-  "codediff.nvim": { "branch": "main", "commit": "2d14fdc19dc40e8b980c4b75b13e84a1de5b03c0" },
+  "codediff.nvim": { "branch": "main", "commit": "3796d5c351cb2a2a18327d797bb77e4d9925df4e" },
   "colorful-winsep.nvim": { "branch": "main", "commit": "cc514e64dd9b33f56d28fbd977ebd8397892e349" },
   "command-and-cursor.nvim": { "branch": "master", "commit": "a3c47385483d7360e85a86c67b485b0f562dce32" },
   "conform.nvim": { "branch": "master", "commit": "238f542a118984a88124fc915d5b981680418707" },
