@@ -717,15 +717,22 @@ table.insert(M, {
 	config = function(_, opts)
 		require('smear_cursor').setup(opts)
 
-		vim.api.nvim_create_autocmd('VimEnter', {
+		-- Herdr / the Ghostty fork draw their own cursor trail: turn it off in this terminal
+		-- while Neovim runs (OSC 7776). The plugin loads on VeryLazy, after VimEnter has fired,
+		-- so send it now rather than from a VimEnter autocmd.
+		local function shader(state)
+			io.write('\x1b]7776;shader=' .. state .. '\x1b\\')
+		end
+
+		shader('off')
+		vim.api.nvim_create_autocmd({ 'VimLeavePre', 'VimSuspend' }, {
 			callback = function()
-				io.write('\x1b]7776;shader=off\x1b\\')
+				shader('on')
 			end,
 		})
-
-		vim.api.nvim_create_autocmd('VimLeave', {
+		vim.api.nvim_create_autocmd('VimResume', {
 			callback = function()
-				io.write('\x1b]7776;shader=on\x1b\\')
+				shader('off')
 			end,
 		})
 	end,
