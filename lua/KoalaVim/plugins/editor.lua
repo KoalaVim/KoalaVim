@@ -401,6 +401,20 @@ table.insert(M, {
 	},
 })
 
+-- Herdr desktop app (herdr-core terminals set HC_TERMINAL_ID): agents in a :terminal
+-- report their status with OSC 7501, which Neovim swallows; herdr-nvim-nav forwards
+-- it. Also reports codediff review progress and the agent's title to the app.
+-- Pane navigation stays with Navigator.nvim.
+table.insert(M, {
+	'ofirgall/herdr-nvim-nav',
+	cond = vim.env.HC_TERMINAL_ID ~= nil and vim.env.HC_TERMINAL_ID ~= '',
+	lazy = false,
+	config = function()
+		require('herdr-nvim-nav.status_forward').setup()
+		require('KoalaVim.utils.herdr_app_status').setup()
+	end,
+})
+
 -- Toggle current buffer between text and hexdump view
 table.insert(M, {
 	'RaafatTurki/hex.nvim',

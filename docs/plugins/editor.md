@@ -15,6 +15,7 @@ General editor enhancements and QoL utilities.
 | [open-jira.nvim](https://github.com/ofirgall/open-jira.nvim) | open.nvim handler for Jira ticket references. |
 | [nvim-retrail](https://github.com/zakharykaplan/nvim-retrail) | Highlight and trim trailing whitespace/blank lines at EOF. |
 | [Navigator.nvim](https://github.com/numToStr/Navigator.nvim) | Unified window navigation between Neovim splits and tmux/wezterm/zellij panes. |
+| [herdr-nvim-nav](https://github.com/ofirgall/herdr-nvim-nav) | Herdr desktop app: forwards agent status out of `:terminal`s, reports codediff review progress and the agent's title. Loaded only inside herdr-app. |
 | [hex.nvim](https://github.com/RaafatTurki/hex.nvim) | Toggle current buffer between text and hexdump view. |
 | [suda.vim](https://github.com/lambdalisue/suda.vim) | Read/write files requiring sudo from inside Neovim. |
 | [vim-buffest](https://github.com/rbong/vim-buffest) | Edit quickfix, location list and registers as regular buffers. |
