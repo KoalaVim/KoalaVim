@@ -290,7 +290,11 @@ table.insert(M, {
 		{
 			'<leader>ap',
 			function()
-				require('sidekick.cli').prompt()
+				require('sidekick.cli').prompt(function(_, text)
+					if text then
+						require('sidekick.cli').send({ text = text, focus = ai.focus_on_send() })
+					end
+				end)
 			end,
 			mode = { 'n', 'x' },
 			desc = 'Sidekick Select Prompt',

@@ -59,6 +59,22 @@
                         }
                     }
                 },
+                "focus": {
+                    "description": "Whether sending to an AI agent moves focus to it",
+                    "type": "object",
+                    "properties": {
+                        "after_edit": {
+                            "description": "Focus the agent after you finish editing its prompt (Ctrl-e). Off: stay in Neovim",
+                            "type": "boolean",
+                            "default": true
+                        },
+                        "on_send": {
+                            "description": "Focus the agent on the other sends (send this/file/selection, prompts). Off: stay where you are",
+                            "type": "boolean",
+                            "default": true
+                        }
+                    }
+                },
                 "edit_prompt_layout": {
                     "description": "Window layout for the edit-prompt buffer.\n\tinline-float: float in the agent TUI (default; bottom-30% when ai.mux.split is enabled)",
                     "type": "string",

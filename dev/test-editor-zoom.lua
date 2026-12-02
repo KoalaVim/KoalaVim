@@ -146,6 +146,18 @@ assert(
 	}),
 	vim.inspect(app)
 )
+-- ai.focus.after_edit off: Neovim keeps focus, the agent's pane is left as it is.
+local koala = require('KoalaVim')
+local conf = koala.conf
+koala.conf = { ai = { focus = { after_edit = false } } }
+app = {}
+general.open_editor_file(app_file, 'stay-pipe', 't2')
+assert(vim.wait(1000, function()
+	return vim.api.nvim_get_current_buf() == vim.fn.bufnr(app_file)
+end, 10))
+vim.cmd.quit()
+assert(vim.deep_equal(app, { 'herdr-app do nvim-aware.editor_enter:t2:t1' }), vim.inspect(app))
+koala.conf = conf
 -- A tool in a Neovim terminal inherits Neovim's terminal id: edited in place, no app calls.
 app = {}
 general.open_editor_file(app_file, 'self-pipe', 't1')

@@ -17,6 +17,7 @@
 ---@field edit_prompt_layout string
 ---@field edit_prompt_split string
 ---@field edit_prompt_vsplit_threshold number
+---@field focus KoalaVim.Conf.ai.focus
 ---@field inline_float KoalaVim.Conf.ai.inline_float
 ---@field mux KoalaVim.Conf.ai.mux
 ---@field pi_prompt_anchor string?
@@ -29,6 +30,10 @@
 
 ---@class KoalaVim.Conf.ai.cswap
 ---@field account string?
+
+---@class KoalaVim.Conf.ai.focus
+---@field after_edit boolean
+---@field on_send boolean
 
 ---@class KoalaVim.Conf.ai.inline_float
 ---@field leave_layout string

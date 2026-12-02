@@ -166,6 +166,24 @@ local function find_prompt_win()
 	end
 end
 
+--- `ai.focus.<key>`: whether to focus the agent; on unless set to false.
+---@param key 'after_edit'|'on_send'
+local function focus_conf(key)
+	local conf = require('KoalaVim').conf
+	local focus = conf and conf.ai and conf.ai.focus
+	return not (type(focus) == 'table' and focus[key] == false)
+end
+
+--- Focus the agent once its prompt has been edited (`ai.focus.after_edit`).
+function M.focus_after_edit()
+	return focus_conf('after_edit')
+end
+
+--- Focus the agent on the other sends: context, files, prompts (`ai.focus.on_send`).
+function M.focus_on_send()
+	return focus_conf('on_send')
+end
+
 function M.focus_prompt_win()
 	local win = find_prompt_win()
 	if win and win ~= vim.api.nvim_get_current_win() then
@@ -232,7 +250,7 @@ local function send_provider_context(kind)
 	local text, handled = provider_context(kind)
 	if handled then
 		if text then
-			M.with_default_tool(require('sidekick.cli').send, { text = text })
+			M.with_default_tool(require('sidekick.cli').send, { text = text, focus = M.focus_on_send() })
 		end
 		return true
 	end
@@ -256,7 +274,7 @@ function M.send_context(kind)
 
 	local msg = context_message(kind)
 	if msg then
-		M.with_default_tool(require('sidekick.cli').send, { msg = msg })
+		M.with_default_tool(require('sidekick.cli').send, { msg = msg, focus = M.focus_on_send() })
 	end
 end
 
@@ -389,7 +407,7 @@ function M.send_to_sidekick(content, agent, clear_count, clear_override)
 	end, {
 		attach = true,
 		filter = {},
-		focus = true,
+		focus = M.focus_after_edit(),
 		show = true,
 	})
 end
@@ -667,6 +685,35 @@ local function find_sidekick_terminal_win()
 	end
 end
 
+--- Where focus goes after an edited prompt is sent: the agent's terminal window, or with
+--- `ai.focus.after_edit` off, a window that isn't the agent's (falling back to `origin`).
+---@param origin integer
+---@return integer win, boolean agent whether it's the agent's terminal
+local function after_edit_win(origin)
+	if M.focus_after_edit() then
+		local term_win = find_sidekick_terminal_win()
+		if term_win and vim.api.nvim_win_is_valid(term_win) then
+			return term_win, true
+		end
+		return origin, false
+	end
+	local prev = vim.fn.win_getid(vim.fn.winnr('#'))
+	local candidates = { prev, origin }
+	vim.list_extend(candidates, vim.api.nvim_tabpage_list_wins(0))
+	for _, win in ipairs(candidates) do
+		if
+			win ~= 0
+			and vim.api.nvim_win_is_valid(win)
+			and not vim.w[win].sidekick_cli
+			and vim.api.nvim_win_get_config(win).relative == ''
+			and vim.bo[vim.api.nvim_win_get_buf(win)].filetype ~= 'sidekick_koala_prompt'
+		then
+			return win, false
+		end
+	end
+	return origin, false
+end
+
 -- layout direction -> nvim_open_win split side + the dimension it sizes
 local SPLIT_DIRECTIONS = {
 	bottom = { split = 'below', dim = 'height' },
@@ -827,10 +874,11 @@ local function open_prompt_buffer(agent, initial_lines, term_win, clear_override
 			local content = table.concat(lines, single_line and ' ' or '\n')
 			M.send_to_sidekick(content, agent, #initial_lines, clear_override)
 
-			if vim.api.nvim_win_is_valid(term_win) then
+			local win = M.focus_after_edit() and term_win or after_edit_win(term_win)
+			if vim.api.nvim_win_is_valid(win) then
 				vim.schedule(function()
-					if vim.api.nvim_win_is_valid(term_win) then
-						vim.api.nvim_set_current_win(term_win)
+					if vim.api.nvim_win_is_valid(win) then
+						vim.api.nvim_set_current_win(win)
 					end
 				end)
 			end
@@ -1150,19 +1198,19 @@ local function open_claude_prompt(file, agent_pane)
 				end
 
 				if agent_pane then
-					host_leave_editor(agent_pane, restore_zoom)
+					-- off: stay in this Neovim, leaving the agent's pane as it is
+					if M.focus_after_edit() then
+						host_leave_editor(agent_pane, restore_zoom)
+					end
 					return
 				end
 
-				local term_win = find_sidekick_terminal_win()
-				if not term_win or not vim.api.nvim_win_is_valid(term_win) then
-					term_win = origin_win
-				end
+				local term_win, agent_win = after_edit_win(origin_win)
 				if vim.api.nvim_win_is_valid(term_win) then
 					vim.schedule(function()
 						if vim.api.nvim_win_is_valid(term_win) then
 							vim.api.nvim_set_current_win(term_win)
-							if origin_mode == 't' then
+							if agent_win and origin_mode == 't' then
 								vim.cmd.startinsert()
 							end
 						end
@@ -1319,19 +1367,19 @@ function M.open_editor_file(file, pipe, caller_pane)
 				signal_editor_pipe(pipe)
 
 				if agent_pane then
-					host_leave_editor(agent_pane, restore_zoom)
+					-- off: stay in this Neovim, leaving the agent's pane as it is
+					if M.focus_after_edit() then
+						host_leave_editor(agent_pane, restore_zoom)
+					end
 					return
 				end
 
-				local term_win = find_sidekick_terminal_win()
-				if not term_win or not vim.api.nvim_win_is_valid(term_win) then
-					term_win = session.origin_win
-				end
+				local term_win, agent_win = after_edit_win(session.origin_win)
 				if vim.api.nvim_win_is_valid(term_win) then
 					vim.schedule(function()
 						if vim.api.nvim_win_is_valid(term_win) then
 							vim.api.nvim_set_current_win(term_win)
-							if session.origin_mode == 't' then
+							if agent_win and session.origin_mode == 't' then
 								vim.cmd.startinsert()
 							end
 						end

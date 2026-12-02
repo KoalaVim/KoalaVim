@@ -284,7 +284,9 @@ function M.finish(pipe, agent, editor_pane, restore_zoom, floating)
 		if saved_layout then
 			resize_to(saved_layout, saved_layout.ratio)
 		end
-		if restore_zoom == '1' then
+		if not require('KoalaVim.utils.ai.general').focus_after_edit() and vim.env.HERDR_PANE_ID then
+			request('pane.focus', { pane_id = vim.env.HERDR_PANE_ID })
+		elseif restore_zoom == '1' then
 			request('pane.zoom', { pane_id = agent, mode = 'on' })
 		else
 			request('pane.focus', { pane_id = agent })
