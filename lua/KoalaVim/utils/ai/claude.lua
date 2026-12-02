@@ -46,18 +46,38 @@ function M.get_prompt()
 	return prompt_lines
 end
 
+-- The cswap account chosen in this Neovim (<leader>as); overrides `ai.cswap.account`.
+local _account = nil
+
+---@return string? account the account new cswap sessions run as: chosen here, else configured
+function M.cswap_account()
+	if _account then
+		return _account
+	end
+	local conf = require('KoalaVim').conf
+	local account = conf and conf.ai and conf.ai.cswap and conf.ai.cswap.account
+	return account ~= vim.NIL and account or nil
+end
+
+--- Make `account` this Neovim's cswap account, for new sessions from here on.
+---@param account string number or email, as `cswap run` takes it
+function M.set_cswap_account(account)
+	_account = account
+	local ok, config = pcall(require, 'sidekick.config')
+	if ok and config.cli and config.cli.tools then
+		config.cli.tools.cswap = M.cswap_tool()
+	end
+end
+
 --- Sidekick tool config for `cswap`: claude run through cswap (claude account switcher)
 --- as `cswap run [account] -- <claude params>`. Reuses sidekick's claude tool config.
----@param account string? overrides `ai.cswap.account`
+---@param account string? overrides the chosen or configured account
 ---@return sidekick.cli.Config
 function M.cswap_tool(account)
 	local base = vim.api.nvim_get_runtime_file('sk/cli/claude.lua', false)[1]
 	local config = base and dofile(base) or {}
 
-	if not account then
-		local conf = require('KoalaVim').conf
-		account = conf and conf.ai and conf.ai.cswap and conf.ai.cswap.account
-	end
+	account = account or M.cswap_account()
 
 	config.cmd = { 'cswap', 'run' }
 	-- No account: cswap picks the current dir's mapped account

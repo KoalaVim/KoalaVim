@@ -367,6 +367,18 @@ function M.setup_lualine(is_half, opts)
 					padding = 0,
 				},
 				{
+					-- the attached AI session (<leader>as): its herdr-app number and title
+					function()
+						return require('KoalaVim.utils.ai.sessions').status
+					end,
+					cond = function()
+						return package.loaded['KoalaVim.utils.ai.sessions'] ~= nil
+							and require('KoalaVim.utils.ai.sessions').status ~= nil
+					end,
+					separator = info_seperator,
+					padding = 0,
+				},
+				{
 					get_lsp_count,
 					separator = hard_info_seperator,
 					padding = 0,

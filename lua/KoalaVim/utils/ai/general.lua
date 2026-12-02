@@ -266,6 +266,13 @@ end
 ---@param action fun(opts: table)
 ---@param extra? table additional args to merge
 function M.with_default_tool(action, extra)
+	-- An attached session (e.g. picked with <leader>as) is the target, whatever its tool:
+	-- filtering by the default tool would start a new session beside it.
+	local ok, Session = pcall(require, 'sidekick.cli.session')
+	if ok and next(Session.attached()) then
+		action(vim.deepcopy(extra or {}))
+		return
+	end
 	local name = M.get_default_tool()
 	if name then
 		local args = { name = name }

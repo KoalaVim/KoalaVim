@@ -17,6 +17,7 @@ table.insert(M, {
 		require('sidekick').setup(opts)
 		ai.setup_fast_typing_detection()
 		ai.setup_auto_resize()
+		require('KoalaVim.utils.ai.sessions').setup()
 	end,
 	opts = {
 		cli = {
@@ -237,17 +238,9 @@ table.insert(M, {
 		{
 			'<leader>as',
 			function()
-				require('sidekick.cli').select({
-					filter = { installed = true },
-					cb = function(state)
-						if state then
-							ai.set_default_tool(state.tool.name)
-							require('sidekick.cli').show({ name = state.tool.name })
-						end
-					end,
-				})
+				require('KoalaVim.utils.ai.sessions').pick()
 			end,
-			desc = 'Select CLI',
+			desc = 'Select AI session (new as a cswap account, or attach to a herdr-app agent)',
 		},
 		{
 			'<leader>ad',
