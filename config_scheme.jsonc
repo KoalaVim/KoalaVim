@@ -56,6 +56,12 @@
                             "type": ["boolean", "string"],
                             "enum": [false, "pane-right", "pane-down", "floating"],
                             "default": false
+                        },
+                        "editor_size": {
+                            "description": "The proxy editor's size, in percent: of the agent's pane for pane-right/pane-down in herdr-app, of the window for floating in herdr. Unset: half for splits, 80 for floating. Herdr (the TUI) splits always take half",
+                            "type": "number",
+                            "minimum": 5,
+                            "maximum": 95
                         }
                     }
                 },

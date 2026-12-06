@@ -177,6 +177,10 @@ agent's pane the same way, and the host Neovim's pane is hidden (`pane.minimize`
 it keeps running) until the editor closes. Focusing it shows it early.
 `"floating"` is herdr-only; in herdr-app the prompt opens in the host Neovim.
 
+`ai.mux.editor_size` (percent; unset: 50 for splits, 80 for floating) sizes the editor: its share of the agent's
+pane for herdr-app splits, and of the window for herdr's floating editor. Herdr (the
+TUI) splits always take half.
+
 `ai.mux_split` has been renamed to `ai.mux.split`; existing configs are migrated
 when loaded. An explicit `ai.mux.split` takes precedence over the old key in the same config.
 

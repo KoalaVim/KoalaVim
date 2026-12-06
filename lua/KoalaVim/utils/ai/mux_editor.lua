@@ -235,7 +235,9 @@ function M.open(file, pipe, caller_pane, layout)
 			util.exec({ 'herdr', 'pane', 'zoom', caller_pane, '--off' }, { notify = false })
 		end
 	else
-		params.width, params.height = '80%', '80%'
+		local mux = require('KoalaVim').conf.ai.mux
+		local pct = math.min(math.max(tonumber(mux and mux.editor_size) or 80, 5), 95)
+		params.width, params.height = pct .. '%', pct .. '%'
 		-- Popups target Herdr's active pane, unlike ordinary splits.
 		local focused, focus_err = request('pane.focus', { pane_id = caller_pane })
 		if not focused then

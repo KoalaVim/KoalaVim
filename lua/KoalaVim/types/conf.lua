@@ -42,7 +42,8 @@
 ---@field min_width number
 
 ---@class KoalaVim.Conf.ai.mux
----@field editor boolean
+---@field editor boolean|string
+---@field editor_size number? percent: of the agent pane (herdr-app splits) or the window (herdr floating)
 ---@field split boolean
 
 ---@class KoalaVim.Conf.autocmds

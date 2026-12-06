@@ -4,6 +4,13 @@
 -- this pane its size back and returns to the agent (see mux_editor.lua for the herdr TUI).
 local M = {}
 
+--- `ai.mux.editor_size` as a share of the split pane, 0.05..0.95 (default half).
+local function share()
+	local mux = require('KoalaVim').conf.ai.mux
+	local pct = tonumber(mux and mux.editor_size) or 50
+	return math.min(math.max(pct, 5), 95) / 100
+end
+
 -- Per proxy FIFO: what to undo when its editor closes.
 ---@type table<string, {agent:string, minimized:boolean, restore_zoom:boolean}>
 local pending = {}
@@ -109,6 +116,7 @@ function M.open(file, pipe, agent, layout)
 	local reply, err = app('pane.split', {
 		direction = direction,
 		pane = agent_pane.pane,
+		size = share(),
 		argv = { vim.fn.exepath('bash'), root .. '/editor.sh' },
 		folder = vim.fn.getcwd(),
 		env = env,

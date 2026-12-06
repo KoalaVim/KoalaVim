@@ -55,6 +55,7 @@ end, 200)
 
 HOST_INIT = '''vim.opt.rtp:prepend(vim.env.KOALA_REPO)
 package.loaded['KoalaVim.utils.ai.general'] = { focus_after_edit = function() return true end }
+package.loaded['KoalaVim'] = { conf = { ai = { mux = { editor = 'pane-down', editor_size = 30 } } } }
 '''
 
 
@@ -110,7 +111,7 @@ with tempfile.TemporaryDirectory(prefix='kv-app-', dir='/tmp') as directory:
         calls = [(c[1], json.loads(c[2])) if c[0] == 'do' else (c[0], None) for c in log()]
         names = [n for n, _ in calls]
         split = dict(calls)['pane.split']
-        assert split['pane'] == 'p2' and split['direction'] == 'down', split
+        assert split['pane'] == 'p2' and split['direction'] == 'down' and split['size'] == 0.3, split
         minimize = [a for n, a in calls if n == 'pane.minimize']
         assert minimize == [{'pane': 'p1', 'mode': 'on'}, {'terminal': 't1', 'mode': 'off'}], minimize
         assert names.index('pane.split') < names.index('pane.minimize'), names
