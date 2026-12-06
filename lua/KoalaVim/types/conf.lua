@@ -5,6 +5,7 @@
 ---@class KoalaVim.Conf
 ---@field ai KoalaVim.Conf.ai
 ---@field autocmds KoalaVim.Conf.autocmds
+---@field autocomplete KoalaVim.Conf.autocomplete
 ---@field editor KoalaVim.Conf.editor
 ---@field lsp KoalaVim.Conf.lsp
 ---@field plugins KoalaVim.Conf.plugins
@@ -52,6 +53,9 @@
 
 ---@class KoalaVim.Conf.autocmds.half_screen
 ---@field full_screen_width number?
+
+---@class KoalaVim.Conf.autocomplete
+---@field ghost_text boolean
 
 ---@class KoalaVim.Conf.editor
 ---@field indent KoalaVim.Conf.editor.indent

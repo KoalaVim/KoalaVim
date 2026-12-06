@@ -160,6 +160,17 @@
                 }
             }
         },
+        "autocomplete": {
+            "description": "Autocompletion (nvim-cmp) settings",
+            "type": "object",
+            "properties": {
+                "ghost_text": {
+                    "description": "Preview the selected (or first) completion inline after the cursor, highlighted as CmpGhostText",
+                    "type": "boolean",
+                    "default": true
+                }
+            }
+        },
         "ui": {
             "description": "Settings for UI",
             "type": "object",

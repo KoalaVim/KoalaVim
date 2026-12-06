@@ -205,7 +205,7 @@ table.insert(M, {
 			},
 			preselect = cmp.PreselectMode.None, -- Auto select the first item
 			experimental = {
-				ghost_text = false,
+				ghost_text = require('KoalaVim').conf.autocomplete.ghost_text and { hl_group = 'CmpGhostText' } or false,
 			},
 		})
 		cmp.setup.cmdline('/', {
