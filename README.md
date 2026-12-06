@@ -172,6 +172,11 @@ Its saved split ratio is restored when the proxy editor closes.
 KoalaVim automatically links its bundled Herdr editor plugin when this option is used.
 If Herdr cannot open the editor, the prompt opens in the host Neovim instead.
 
+In the Herdr desktop app (herdr-app), `"pane-right"` and `"pane-down"` split the
+agent's pane the same way, and the host Neovim's pane is hidden (`pane.minimize`;
+it keeps running) until the editor closes. Focusing it shows it early.
+`"floating"` is herdr-only; in herdr-app the prompt opens in the host Neovim.
+
 `ai.mux_split` has been renamed to `ai.mux.split`; existing configs are migrated
 when loaded. An explicit `ai.mux.split` takes precedence over the old key in the same config.
 

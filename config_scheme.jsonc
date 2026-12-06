@@ -52,7 +52,7 @@
                             "default": false
                         },
                         "editor": {
-                            "description": "Open the proxy editor in a separate Neovim process inside Herdr. Disabled by default; pane-right/pane-down split the agent pane, floating opens a Herdr popup. Closing the editor applies the prompt and returns to the agent",
+                            "description": "Open the proxy editor in a separate Neovim process inside Herdr. Disabled by default; pane-right/pane-down split the agent pane, floating opens a Herdr popup (herdr only). In herdr-app the host Neovim pane is minimized while editing. Closing the editor applies the prompt and returns to the agent",
                             "type": ["boolean", "string"],
                             "enum": [false, "pane-right", "pane-down", "floating"],
                             "default": false

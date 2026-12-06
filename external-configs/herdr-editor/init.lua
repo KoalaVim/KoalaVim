@@ -21,10 +21,12 @@ local function finish()
 		return
 	end
 	local ok =
-		pcall(vim.rpcrequest, channel, 'nvim_exec_lua', "return require('KoalaVim.utils.ai.mux_editor').finish(...)", {
+		-- mux_editor (herdr) or app_editor (herdr-app)
+		pcall(vim.rpcrequest, channel, 'nvim_exec_lua', 'return require(...).finish(select(2, ...))', {
+			vim.env.KOALA_EDITOR_MODULE or 'KoalaVim.utils.ai.mux_editor',
 			vim.env.KOALA_EDITOR_PIPE,
 			vim.env.KOALA_EDITOR_AGENT,
-			vim.env.HERDR_PANE_ID or '',
+			vim.env.HERDR_PANE_ID or vim.env.HC_TERMINAL_ID or '',
 			vim.env.KOALA_EDITOR_RESTORE_ZOOM,
 			vim.env.KOALA_EDITOR_FLOATING,
 		})

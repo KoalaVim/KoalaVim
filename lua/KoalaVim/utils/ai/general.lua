@@ -1279,8 +1279,11 @@ function M.open_editor_file(file, pipe, caller_pane)
 	local host = require('KoalaVim.utils.ai.host')
 	-- An agent in another pane keeps focus there; move it to Neovim's pane and back on close
 	local agent_pane = host.agent_of(caller_pane)
-	if mux_editor and agent_pane and host.kind() == 'herdr' then
-		if require('KoalaVim.utils.ai.mux_editor').open(file, pipe, caller_pane, mux_editor) then
+	if mux_editor and agent_pane then
+		local kind = host.kind()
+		local opened = kind == 'herdr' and require('KoalaVim.utils.ai.mux_editor').open(file, pipe, caller_pane, mux_editor)
+			or kind == 'herdr_app' and require('KoalaVim.utils.ai.app_editor').open(file, pipe, caller_pane, mux_editor)
+		if opened then
 			return ''
 		end
 	end
