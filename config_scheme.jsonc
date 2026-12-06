@@ -161,7 +161,7 @@
             }
         },
         "autocomplete": {
-            "description": "Autocompletion (nvim-cmp) settings",
+            "description": "Autocompletion (blink.cmp) settings",
             "type": "object",
             "properties": {
                 "ghost_text": {

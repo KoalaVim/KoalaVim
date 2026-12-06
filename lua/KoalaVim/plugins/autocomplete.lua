@@ -1,249 +1,364 @@
 local M = {}
 
-local function is_entry_not_cword(entry, ctx)
-	local word = entry:get_word()
-	return word ~= string.sub(ctx.cursor_before_line, -#word, ctx.cursor.col - 1)
+-- LSP kinds, most relevant first. Items are sorted by kind before fuzzy score.
+local KIND_PRIORITY = {
+	'Module',
+	'Variable',
+	'Field',
+	'Keyword',
+	'Snippet',
+
+	'Method',
+	'Function',
+	'Constructor',
+	'Class',
+	'Interface',
+	'Property',
+	'Unit',
+	'Value',
+	'Enum',
+	'Color',
+	'File',
+	'Reference',
+	'Folder',
+	'EnumMember',
+	'Constant',
+	'Struct',
+	'Event',
+	'Operator',
+	'TypeParameter',
+	'Text',
+}
+
+local function kind_rank_table()
+	local kinds = require('blink.cmp.types').CompletionItemKind
+	local rank = {}
+	for i, name in ipairs(KIND_PRIORITY) do
+		rank[kinds[name]] = i
+	end
+	return rank
 end
 
-local function all_visible_buffers_source(priority, max_item_count)
-	return {
-		name = 'fuzzy_buffer',
-		priority = priority,
-		option = {
-			fuzzy_backend = 'fzy',
-			get_bufnrs = function()
-				local bufs = {}
-				for _, win in ipairs(vim.api.nvim_list_wins()) do
-					if vim.api.nvim_win_get_config(win).relative == '' then
-						bufs[vim.api.nvim_win_get_buf(win)] = true
-					end
-				end
-				return vim.tbl_keys(bufs)
-			end,
-		},
-		max_item_count = max_item_count,
-		-- entry_filter = is_entry_not_cword,
-	}
+-- Floating windows, not buffers, hold completion menus and pickers
+local function visible_bufnrs()
+	local bufs = {}
+	for _, win in ipairs(vim.api.nvim_list_wins()) do
+		if vim.api.nvim_win_get_config(win).relative == '' then
+			bufs[vim.api.nvim_win_get_buf(win)] = true
+		end
+	end
+	return vim.tbl_keys(bufs)
 end
 
-local function herdr_source(priority, max_item_count)
-	return {
-		name = 'fuzzy_herdr',
-		priority = priority and priority - 50 or nil,
-		max_item_count = max_item_count,
-	}
+-- Don't complete a keyword or text the user already typed
+local function drop_typed_keywords(ctx, items)
+	local kinds = require('blink.cmp.types').CompletionItemKind
+	local before = ctx.line:sub(1, ctx.cursor[2])
+	return vim.tbl_filter(function(item)
+		if item.kind ~= kinds.Keyword and item.kind ~= kinds.Text then
+			return true
+		end
+		local word = item.insertText or item.label
+		return before:sub(-#word) ~= word
+	end, items)
 end
+
+-- Nerd Fonts v3 removed the old Material Design range (U+F500-U+FD46): those
+-- icons draw as unrelated glyphs (U+FC20 is an Arabic ligature), so blink's own
+-- icons replace them
+local function current_nerd_font_icons(icons)
+	local kept = {}
+	for kind, icon in pairs(icons) do
+		local cp = vim.fn.char2nr(icon)
+		if cp < 0xF500 or cp > 0xFD46 then
+			kept[kind] = icon
+		end
+	end
+	return kept
+end
+
+-- Plain words: without a kind blink would label them Property
+local function as_text(_, items)
+	local text = require('blink.cmp.types').CompletionItemKind.Text
+	for _, item in ipairs(items) do
+		item.kind = text
+	end
+	return items
+end
+
+local DISABLED_FILETYPES = { guihua = true, guihua_rust = true }
+
+-- Dictionary words only help in prose; in code they are noise and cost a search per keystroke
+local PROSE_FILETYPES = { 'markdown', 'text', 'norg', 'octo', 'sidekick_koala_prompt' }
+
+local function prose_sources()
+	local per_filetype = {}
+	for _, ft in ipairs(PROSE_FILETYPES) do
+		per_filetype[ft] = { inherit_defaults = true, 'fuzzy_dictionary' }
+	end
+	return per_filetype
+end
+-- Commands whose arguments are not completed in `:`
+local IGNORED_CMDS = { Man = true }
 
 -- Auto complete engine
 table.insert(M, {
-	'hrsh7th/nvim-cmp',
-	version = false, -- last release is way too old
-	event = { 'InsertEnter', 'CmdLineEnter' },
+	'saghen/blink.cmp',
+	version = '1.*', -- release tags ship the prebuilt Rust fuzzy matcher
+	event = { 'InsertEnter', 'CmdlineEnter' },
 	dependencies = {
-		'hrsh7th/cmp-nvim-lsp',
-		'KoalaVim/cmp-fuzzy-buffer',
-		'KoalaVim/cmp-fuzzy-path',
-		'hrsh7th/cmp-cmdline',
+		'saghen/blink.compat',
 		'dcampos/nvim-snippy',
 		'dcampos/cmp-snippy',
-		'ofirgall/cmp-lspkind-priority',
-		'onsails/lspkind.nvim',
-		'windwp/nvim-autopairs',
+		'KoalaVim/cmp-fuzzy-herdr',
 		'KoalaVim/cmp-fuzzy-dictionary',
 		'KoalaVim/cmp-agents-skills',
 		'hrsh7th/cmp-calc',
 		'not-manu/filemention.nvim',
+		'Kaiser-Yang/blink-cmp-git',
 	},
-	config = function(_, opts)
-		-- onsails/lspkind-nvim
-		local lspkind = require('lspkind')
-
-		-- ofirgall/cmp-lspkind-priority
-		local compare = require('cmp.config.compare')
-		local lspkind_priority = require('cmp-lspkind-priority')
-		lspkind_priority.setup({
-			priority = {
-				'Module',
-				'Variable',
-				'Field',
-				'Keyword',
-				'Snippet',
-
-				'Method',
-				'Function',
-				'Constructor',
-				'Class',
-				'Interface',
-				'Property',
-				'Unit',
-				'Value',
-				'Enum',
-				'Color',
-				'File',
-				'Reference',
-				'Folder',
-				'EnumMember',
-				'Constant',
-				'Struct',
-				'Event',
-				'Operator',
-				'TypeParameter',
-				'Text',
-			},
-		})
-
+	-- User opts are merged over these; `lsp_max_item_count` caps LSP items
+	opts = function(_, opts)
+		opts = vim.deepcopy(opts)
+		local lsp_max_item_count = opts.lsp_max_item_count or 10
+		opts.lsp_max_item_count = nil
 		local snippy = require('snippy')
-		local cmp = require('cmp')
-		cmp.setup({
-			snippet = {
-				expand = function(args)
-					require('snippy').expand_snippet(args.body) -- For `snippy` users.
-				end,
-			},
-			mapping = {
-				['<C-u>'] = cmp.mapping(cmp.mapping.scroll_docs(-8), { 'i', 'c' }),
-				['<C-d>'] = cmp.mapping(cmp.mapping.scroll_docs(8), { 'i', 'c' }),
-				['<C-y>'] = cmp.mapping(cmp.mapping.scroll_docs(-1), { 'i', 'c' }),
-				['<C-e>'] = cmp.mapping(cmp.mapping.scroll_docs(1), { 'i', 'c' }),
-				['<C-Space>'] = cmp.mapping(cmp.mapping.complete(), { 'i', 'c' }),
-				['<C-n>'] = cmp.mapping(cmp.mapping.select_next_item(), { 'i', 'c' }),
-				['<C-p>'] = cmp.mapping(cmp.mapping.select_prev_item(), { 'i', 'c' }),
-				['<CR>'] = cmp.mapping(function(fallback)
-					if cmp.visible() and cmp.get_selected_entry() ~= nil then
-						cmp.confirm({ select = true, behavior = cmp.ConfirmBehavior.Insert })
-					else
-						fallback()
-					end
-				end, { 'i' }),
-				-- ['<Esc>'] = cmp.mapping(function (fallback)
-				-- 	-- if cmp.visible() and snippy.can_jump(1) then
-				-- 	if snippy.can_jump(1) then
-				-- 		snippy.next()
-				-- 	end
-				-- 	fallback()
-				-- end, { 'i' }),
-				['<Tab>'] = cmp.mapping(function(fallback)
-					if cmp.visible() then
-						cmp.select_next_item()
-					elseif snippy.can_jump(1) then
-						snippy.next()
-					else
-						fallback()
-					end
-				end, { 'i', 'c' }),
-				['<S-Tab>'] = cmp.mapping(function(fallback)
-					if cmp.visible() then
-						cmp.select_prev_item()
-					elseif snippy.can_jump(-1) then
-						snippy.previous()
-					else
-						fallback()
-					end
-				end, { 'i', 'c' }),
-			},
-			formatting = {
-				format = lspkind.cmp_format({
-					symbol_map = require('ofirkai.plugins.nvim-cmp').kind_icons,
-					maxwidth = 50,
-					mode = 'symbol',
-				}),
-			},
-			window = require('ofirkai.plugins.nvim-cmp').window,
-			sources = cmp.config.sources({
-				{
-					-- source for layzdev.nvim require statements and module annotations
-					name = 'lazydev',
-					group_index = 0, -- set group index to 0 to skip loading LuaLS completions
-				},
-				{
-					name = 'nvim_lsp',
-					priority = 1000,
-					max_item_count = opts.lsp_max_item_count or 10,
-					entry_filter = function(entry, ctx)
-						-- Don't try to complete keywords or text when the user already typed the content
-						local type = require('cmp.types').lsp.CompletionItemKind[entry:get_kind()]
-						if type == 'Keyword' or type == 'Text' then
-							return is_entry_not_cword(entry, ctx)
-						end
+		local ofirkai_cmp = require('ofirkai.plugins.nvim-cmp')
+		local kind_rank = kind_rank_table()
 
-						return true
-					end,
-				},
-				{ name = 'filemention', priority = 600 },
-				{ name = 'fuzzy_path', option = { trailing_slash = true, fuzzy_backend = 'zf' }, priority = 500 },
-				{ name = 'agents_skills', priority = 300, option = { fuzzy_backend = 'fzf' } },
-				{ name = 'snippy', priority = 200 },
-				all_visible_buffers_source(150, 10),
-				herdr_source(150, 10),
-				{
-					name = 'fuzzy_dictionary',
-					priority = 50,
-					max_item_count = 7,
-					keyword_length = 2,
-				},
-				{ name = 'calc', priority = 50 },
-			}),
-			-- performance = {
-			-- 	debounce = 30, -- default: 60
-			-- 	throttle = 15, -- default: 30
-			-- },
-			sorting = {
-				comparators = {
-					lspkind_priority.compare, -- compare.kind,
-					require('cmp_fuzzy_buffer.compare'),
-					require('cmp_fuzzy_herdr.compare'),
-					compare.offset,
-					compare.exact,
-					-- compare.scopes,
-					compare.score,
-					compare.recently_used,
-					compare.locality,
-					compare.sort_text,
-					compare.length,
-					compare.order,
-				},
-			},
-			preselect = cmp.PreselectMode.None, -- Auto select the first item
-			experimental = {
-				ghost_text = require('KoalaVim').conf.autocomplete.ghost_text and { hl_group = 'CmpGhostText' } or false,
-			},
-		})
-		cmp.setup.cmdline('/', {
-			sources = {
-				all_visible_buffers_source(nil, 15),
-				herdr_source(nil, 15),
-			},
-		})
-
-		cmp.setup.cmdline(':', {
-			sources = cmp.config.sources({
-				{ name = 'fuzzy_path', option = { trailing_slash = true, fuzzy_backend = 'zf' } },
-			}, {
-				{
-					name = 'cmdline',
-					option = {
-						ignore_cmds = { 'Man', '!' },
-					},
-				},
-			}),
-		})
-
-		-- ray-x/navigator.lua, No filetypes for guihua
-		cmp.setup.filetype('guihua', {})
-		cmp.setup.filetype('guihua_rust', {})
-
-		local on_confirm_done_callback = function()
-			require('nvim-autopairs.completion.cmp').on_confirm_done({ map_char = { tex = '' } })
+		local function compat(name, extra)
+			return vim.tbl_extend('force', { name = name, module = 'blink.compat.source' }, extra or {})
 		end
 
-		cmp.event:on('confirm_done', on_confirm_done_callback)
+		local function in_search_cmdline()
+			return vim.fn.getcmdtype() == '/' or vim.fn.getcmdtype() == '?'
+		end
+
+		local window = {
+			border = ofirkai_cmp.design.border,
+			winhighlight = ofirkai_cmp.design.winhighlight,
+		}
+
+		return vim.tbl_deep_extend('force', {
+			enabled = function()
+				return not DISABLED_FILETYPES[vim.bo.filetype]
+					and (vim.bo.buftype ~= 'prompt' or vim.bo.filetype == 'dap-repl')
+					and vim.b.completion ~= false
+			end,
+			keymap = {
+				preset = 'none',
+				['<C-Space>'] = { 'show', 'fallback' },
+				['<C-n>'] = { 'select_next', 'fallback' },
+				['<C-p>'] = { 'select_prev', 'fallback' },
+				['<CR>'] = {
+					-- Only confirm an item the user picked, otherwise a newline
+					function(cmp)
+						if cmp.get_selected_item() then
+							return cmp.accept()
+						end
+					end,
+					'fallback',
+				},
+				['<Tab>'] = { 'select_next', 'snippet_forward', 'fallback' },
+				['<S-Tab>'] = { 'select_prev', 'snippet_backward', 'fallback' },
+				['<C-u>'] = {
+					function(cmp)
+						return cmp.scroll_documentation_up(8)
+					end,
+					'fallback',
+				},
+				['<C-d>'] = {
+					function(cmp)
+						return cmp.scroll_documentation_down(8)
+					end,
+					'fallback',
+				},
+				['<C-y>'] = {
+					function(cmp)
+						return cmp.scroll_documentation_up(1)
+					end,
+					'fallback',
+				},
+				['<C-e>'] = {
+					function(cmp)
+						return cmp.scroll_documentation_down(1)
+					end,
+					'fallback',
+				},
+			},
+			snippets = {
+				expand = function(body)
+					snippy.expand_snippet(body)
+				end,
+				active = function(filter)
+					if filter and filter.direction then
+						return snippy.can_jump(filter.direction)
+					end
+					return snippy.is_active()
+				end,
+				jump = function(direction)
+					if direction > 0 then
+						snippy.next()
+					else
+						snippy.previous()
+					end
+				end,
+			},
+			appearance = {
+				-- Fall back to ofirkai's Cmp* highlights
+				use_nvim_cmp_as_default = true,
+				kind_icons = current_nerd_font_icons(ofirkai_cmp.kind_icons),
+			},
+			completion = {
+				list = {
+					max_items = 100,
+					selection = { preselect = false, auto_insert = true },
+				},
+				accept = { auto_brackets = { enabled = true } },
+				menu = vim.tbl_extend('force', window, {
+					max_height = 15,
+					draw = {
+						columns = { { 'kind_icon' }, { 'label', 'label_description', gap = 1 } },
+						components = {
+							label = { width = { max = 50 } },
+						},
+					},
+				}),
+				documentation = {
+					auto_show = true,
+					auto_show_delay_ms = 100,
+					window = window,
+				},
+				-- Preview the selected item, or the first one while nothing is selected
+				ghost_text = {
+					enabled = require('KoalaVim').conf.autocomplete.ghost_text,
+					show_without_selection = true,
+				},
+			},
+			fuzzy = {
+				implementation = 'prefer_rust_with_warning',
+				sorts = {
+					function(a, b)
+						local ra, rb = kind_rank[a.kind] or 100, kind_rank[b.kind] or 100
+						if ra ~= rb then
+							return ra < rb
+						end
+					end,
+					'exact',
+					'score',
+					'sort_text',
+				},
+			},
+			sources = {
+				default = {
+					'lazydev',
+					'lsp',
+					'filemention',
+					'path',
+					'agents_skills',
+					'snippy',
+					'buffer',
+					'fuzzy_herdr',
+					'calc',
+				},
+				per_filetype = vim.tbl_extend('force', prose_sources(), {
+					gitcommit = { inherit_defaults = true, 'fuzzy_dictionary', 'git' },
+					toml = { 'lsp', 'buffer', 'fuzzy_herdr' }, -- crates.nvim completes through lsp
+					['dap-repl'] = { 'omni' },
+					dapui_watches = { 'buffer', 'fuzzy_herdr', 'omni' },
+				}),
+				providers = {
+					lazydev = {
+						name = 'LazyDev',
+						module = 'lazydev.integrations.blink',
+						score_offset = 100, -- above LuaLS
+					},
+					lsp = {
+						score_offset = 10,
+						max_items = lsp_max_item_count,
+						fallbacks = {}, -- buffer words show alongside LSP, not only without it
+						transform_items = drop_typed_keywords,
+					},
+					filemention = {
+						name = 'filemention',
+						module = 'filemention.sources.blink',
+						score_offset = 6,
+					},
+					path = {
+						score_offset = 5,
+						opts = { trailing_slash = true, label_trailing_slash = true },
+					},
+					agents_skills = compat('agents_skills', { score_offset = 3, opts = { fuzzy_backend = 'fzf' } }),
+					snippy = compat('snippy', { score_offset = 2 }),
+					buffer = {
+						score_offset = 1,
+						max_items = 10,
+						opts = { get_bufnrs = visible_bufnrs },
+					},
+					fuzzy_herdr = compat('fuzzy_herdr', {
+						score_offset = 0,
+						max_items = 10,
+						transform_items = as_text,
+					}),
+					fuzzy_dictionary = compat('fuzzy_dictionary', {
+						score_offset = -5,
+						max_items = 7,
+						min_keyword_length = 2,
+						transform_items = as_text,
+					}),
+					calc = compat('calc', { score_offset = -5 }),
+					git = {
+						name = 'Git',
+						module = 'blink-cmp-git',
+					},
+				},
+			},
+			cmdline = {
+				keymap = {
+					preset = 'none',
+					['<C-Space>'] = { 'show', 'fallback' },
+					['<C-n>'] = { 'select_next', 'fallback' },
+					['<C-p>'] = { 'select_prev', 'fallback' },
+					['<Tab>'] = { 'show_and_insert', 'select_next' },
+					['<S-Tab>'] = { 'show_and_insert', 'select_prev' },
+				},
+				completion = {
+					menu = { auto_show = true },
+					list = { selection = { preselect = false, auto_insert = true } },
+					ghost_text = { enabled = false },
+				},
+				sources = function()
+					if in_search_cmdline() then
+						return { 'buffer', 'fuzzy_herdr' }
+					end
+					if vim.fn.getcmdtype() == ':' then
+						local cmd = vim.fn.getcmdline():match('^%s*(%S+)%s')
+						if cmd and (IGNORED_CMDS[cmd] or cmd:match('!')) then
+							return {}
+						end
+						return { 'cmdline', 'path' }
+					end
+					return {}
+				end,
+			},
+			signature = { enabled = false }, -- noice shows signature help
+		}, opts)
+	end,
+	config = function(_, opts)
+		-- Before blink sets its own default link, and again after every colorscheme
+		local function link_ghost_text()
+			vim.api.nvim_set_hl(0, 'BlinkCmpGhostText', { link = 'CmpGhostText' })
+		end
+		link_ghost_text()
+		vim.api.nvim_create_autocmd('ColorScheme', { callback = link_ghost_text })
+		require('blink.cmp').setup(opts)
 	end,
 })
 
--- Lazy load cmp_nvim_lsp for capabilities
-table.insert(M, { 'hrsh7th/cmp-nvim-lsp', lazy = true })
+-- `blink.compat` runs KoalaVim's nvim-cmp sources inside blink.cmp
+table.insert(M, { 'saghen/blink.compat', version = '2.*', lazy = true, opts = {} })
 
--- Shared dependency for cmp-fuzzy-buffer, cmp-fuzzy-path, and cmp-fuzzy-dictionary
+-- Shared dependency for cmp-fuzzy-herdr, cmp-fuzzy-dictionary and cmp-agents-skills
 table.insert(M, {
 	'KoalaVim/fuzzy.nvim',
 	lazy = true,
@@ -254,17 +369,8 @@ table.insert(M, {
 	},
 })
 
--- Fuzzy matching cmp source for buffer words
-table.insert(M, {
-	'KoalaVim/cmp-fuzzy-buffer',
-	dependencies = { 'KoalaVim/fuzzy.nvim', 'KoalaVim/cmp-fuzzy-herdr' },
-	lazy = true,
-})
-
+-- Words from neighbouring herdr panes
 table.insert(M, { 'KoalaVim/cmp-fuzzy-herdr', dependencies = { 'KoalaVim/fuzzy.nvim' }, lazy = true })
-
--- Fuzzy matching cmp source for filesystem paths
-table.insert(M, { 'KoalaVim/cmp-fuzzy-path', dependencies = { 'KoalaVim/fuzzy.nvim' }, lazy = true })
 
 -- Fuzzy dictionary cmp source
 table.insert(M, {
@@ -297,33 +403,10 @@ table.insert(M, {
 	},
 })
 
--- Github cmp source
-table.insert(M, {
-	'petertriho/cmp-git',
-	ft = 'gitcommit',
-	dependencies = {
-		'hrsh7th/nvim-cmp',
-	},
-	config = function()
-		require('cmp_git').setup()
+-- GitHub issues, PRs and users in commit messages
+table.insert(M, { 'Kaiser-Yang/blink-cmp-git', lazy = true })
 
-		require('cmp').setup.filetype('dap-repl', {
-			sources = {
-				{ name = 'dap' },
-			},
-		})
-
-		require('cmp').setup.filetype('dapui_watches', {
-			sources = {
-				all_visible_buffers_source(150, 15),
-				herdr_source(150, 15),
-				{ name = 'dap' },
-			},
-		})
-	end,
-})
-
--- Snippet engine (TextMate/UltiSnips-compatible, integrates with nvim-cmp)
+-- Snippet engine (TextMate/UltiSnips-compatible)
 table.insert(M, {
 	'dcampos/nvim-snippy',
 	dependencies = {
@@ -358,20 +441,10 @@ table.insert(M, {
 table.insert(M, {
 	'saecki/crates.nvim',
 	ft = 'toml',
-	dependencies = {
-		'hrsh7th/nvim-cmp',
+	opts = {
+		-- In-process LSP: blink's lsp source completes crates and versions
+		lsp = { enabled = true, completion = true, actions = true, hover = true },
 	},
-	config = function()
-		require('crates').setup()
-
-		require('cmp').setup.filetype('toml', {
-			sources = {
-				{ name = 'crates', priority = 500 },
-				all_visible_buffers_source(nil, 15),
-				herdr_source(nil, 15),
-			},
-		})
-	end,
 })
 
 return M

@@ -26,7 +26,7 @@ table.insert(M, {
 	'neovim/nvim-lspconfig',
 	event = { 'BufReadPre', 'BufNewFile' },
 	dependencies = {
-		'hrsh7th/cmp-nvim-lsp',
+		'saghen/blink.cmp',
 		'mason.nvim',
 		'williamboman/mason-lspconfig.nvim',
 		{
@@ -39,9 +39,9 @@ table.insert(M, {
 		},
 	},
 	config = function(_, _)
-		-- hrsh7th/cmp-nvim-lsp
+		-- saghen/blink.cmp
 		-- TODO: [VimAnavim] config LspCaps
-		LSP_CAPS = require('cmp_nvim_lsp').default_capabilities(vim.lsp.protocol.make_client_capabilities())
+		LSP_CAPS = require('blink.cmp').get_lsp_capabilities(vim.lsp.protocol.make_client_capabilities())
 		LSP_CAPS.textDocument.completion.completionItem.labelDetailsSupport = nil -- Overriding with false doesn't work for some reason
 
 		local lsp_conf = require('KoalaVim').conf.lsp
