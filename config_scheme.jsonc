@@ -169,6 +169,12 @@
                     "type": "boolean",
                     "default": true
                 },
+                "menu_height": {
+                    "description": "How many completions the menu shows at once; the rest are reached by scrolling",
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 5
+                },
                 "kind_icons": {
                     "description": "Icons for completion item kinds, overriding blink.cmp's defaults (e.g. { \"Function\": \"󰊕\" })",
                     "type": "object",

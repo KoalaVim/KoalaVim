@@ -7,10 +7,10 @@ package.preload.snippy = function()
 	return {}
 end
 package.preload['ofirkai.plugins.nvim-cmp'] = function()
-	return { kind_icons = {}, design = {} }
+	return { kind_icons = {}, design = { border = 'single' } }
 end
 package.preload.KoalaVim = function()
-	return { conf = { autocomplete = { ghost_text = true, kind_icons = { Function = 'F' } } } }
+	return { conf = { autocomplete = { ghost_text = true, menu_height = 5, kind_icons = { Function = 'F' } } } }
 end
 
 local specs = dofile(root .. '/lua/KoalaVim/plugins/autocomplete.lua')
@@ -69,6 +69,7 @@ for name, value in pairs(require('blink.cmp.types').CompletionItemKind) do
 	end
 end
 assert(icons.Function == 'F', 'autocomplete.kind_icons overrides a default')
+assert(opts.completion.menu.max_height == 5 + 2, 'autocomplete.menu_height items, plus the border')
 
 print('KoalaVim blink integration: dependencies, four source contexts and ranking passed')
 vim.cmd('qa!')

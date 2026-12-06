@@ -56,6 +56,7 @@
 
 ---@class KoalaVim.Conf.autocomplete
 ---@field ghost_text boolean
+---@field menu_height integer How many completions the menu shows at once; the rest are reached by scrolling
 ---@field kind_icons table<string, string> kind name -> icon, overriding blink.cmp's
 
 ---@class KoalaVim.Conf.editor

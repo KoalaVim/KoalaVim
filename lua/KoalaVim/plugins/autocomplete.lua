@@ -124,6 +124,9 @@ table.insert(M, {
 			border = ofirkai_cmp.design.border,
 			winhighlight = ofirkai_cmp.design.winhighlight,
 		}
+		-- blink's max_height counts the border rows too
+		local bordered = window.border ~= nil and window.border ~= 'none' and window.border ~= ''
+		local menu_rows = require('KoalaVim').conf.autocomplete.menu_height + (bordered and 2 or 0)
 
 		return vim.tbl_deep_extend('force', {
 			enabled = function()
@@ -203,7 +206,7 @@ table.insert(M, {
 				},
 				accept = { auto_brackets = { enabled = true } },
 				menu = vim.tbl_extend('force', window, {
-					max_height = 15,
+					max_height = menu_rows, -- autocomplete.menu_height items; the rest scroll
 					draw = {
 						columns = { { 'kind_icon' }, { 'label' } },
 						components = {
@@ -270,12 +273,16 @@ table.insert(M, {
 						name = 'filemention',
 						module = 'filemention.sources.blink',
 						score_offset = 6,
+						async = true,
 					},
 					path = {
 						score_offset = 5,
 						opts = { trailing_slash = true, label_trailing_slash = true },
 					},
-					agents_skills = compat('agents_skills', { score_offset = 3, opts = { fuzzy_backend = 'fzf' } }),
+					agents_skills = compat(
+						'agents_skills',
+						{ score_offset = 3, async = true, opts = { fuzzy_backend = 'fzf' } }
+					),
 					snippy = compat('snippy', { score_offset = 2 }),
 					buffer = {
 						score_offset = 1,
@@ -285,18 +292,21 @@ table.insert(M, {
 					fuzzy_herdr = compat('fuzzy_herdr', {
 						score_offset = 0,
 						max_items = 10,
+						async = true,
 						transform_items = as_text,
 					}),
 					fuzzy_dictionary = compat('fuzzy_dictionary', {
 						score_offset = -5,
 						max_items = 7,
 						min_keyword_length = 2,
+						async = true,
 						transform_items = as_text,
 					}),
-					calc = compat('calc', { score_offset = -5 }),
+					calc = compat('calc', { score_offset = -5, async = true }),
 					git = {
 						name = 'Git',
 						module = 'blink-cmp-git',
+						async = true,
 					},
 				},
 			},
