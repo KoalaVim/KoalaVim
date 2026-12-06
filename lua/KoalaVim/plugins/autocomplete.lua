@@ -208,9 +208,15 @@ table.insert(M, {
 				menu = vim.tbl_extend('force', window, {
 					max_height = menu_rows, -- autocomplete.menu_height items; the rest scroll
 					draw = {
-						columns = { { 'kind_icon' }, { 'label' } },
+						-- The kind icon on the right; the last column stays free for the scrollbar
+						columns = { { 'label' }, { 'kind_icon' } },
 						components = {
 							label = { width = { max = 50 } },
+							kind_icon = {
+								text = function(ctx)
+									return ctx.kind_icon
+								end,
+							},
 						},
 					},
 				}),
@@ -343,9 +349,25 @@ table.insert(M, {
 	end,
 	config = function(_, opts)
 		-- Before blink sets its own default link, and again after every colorscheme
+		local LIGHT_PURPLE = 0xc3a6ff
+		-- `amount` of the way from color a to color b
+		local function mix(a, b, amount)
+			local out = 0
+			for shift = 16, 0, -8 do
+				local ca, cb = bit.band(bit.rshift(a, shift), 0xff), bit.band(bit.rshift(b, shift), 0xff)
+				out = bit.bor(out, bit.lshift(math.floor(ca + (cb - ca) * amount + 0.5), shift))
+			end
+			return out
+		end
 		local function set_highlights()
 			vim.api.nvim_set_hl(0, 'BlinkCmpGhostText', { link = 'CmpGhostText' })
-			vim.api.nvim_set_hl(0, 'BlinkCmpKindText', { fg = '#c3a6ff' }) -- light purple
+			vim.api.nvim_set_hl(0, 'BlinkCmpKindText', { fg = LIGHT_PURPLE })
+			-- Scrollbar: the track is the menu itself, the thumb a hint of the purple
+			local menu_bg = vim.api.nvim_get_hl(0, { name = 'CmpFloat', link = false }).bg
+			if menu_bg then
+				vim.api.nvim_set_hl(0, 'BlinkCmpScrollBarGutter', { bg = menu_bg })
+				vim.api.nvim_set_hl(0, 'BlinkCmpScrollBarThumb', { bg = mix(menu_bg, LIGHT_PURPLE, 0.2) })
+			end
 		end
 		set_highlights()
 		vim.api.nvim_create_autocmd('ColorScheme', { callback = set_highlights })
