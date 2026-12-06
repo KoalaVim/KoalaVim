@@ -12,7 +12,7 @@ local function share()
 end
 
 -- Per proxy FIFO: what to undo when its editor closes.
----@type table<string, {agent:string, minimized:boolean, restore_zoom:boolean}>
+---@type table<string, {agent:string, minimized:boolean, restore_zoom:boolean, on_close?:fun()}>
 local pending = {}
 
 ---@param command string
@@ -50,8 +50,9 @@ end
 ---@param pipe string
 ---@param agent string the agent's terminal (herdr-core address)
 ---@param layout string
+---@param on_close? fun() runs on close instead of releasing the proxy (Claude's handoff)
 ---@return boolean opened
-function M.open(file, pipe, agent, layout)
+function M.open(file, pipe, agent, layout, on_close)
 	local direction = ({ ['pane-right'] = 'right', ['pane-down'] = 'down' })[layout]
 	if not direction then
 		if layout == 'floating' then
@@ -135,7 +136,7 @@ function M.open(file, pipe, agent, layout)
 	if host_pane and host_pane.tab == agent_pane.tab and not host_pane.minimized then
 		minimized = app('pane.minimize', { pane = host_pane.pane, mode = 'on' }) ~= nil
 	end
-	pending[pipe] = { agent = agent, minimized = minimized, restore_zoom = agent_pane.zoomed }
+	pending[pipe] = { agent = agent, minimized = minimized, restore_zoom = agent_pane.zoomed, on_close = on_close }
 	return true
 end
 
@@ -150,8 +151,13 @@ function M.finish(pipe)
 		return 1
 	end
 	pending[pipe] = nil
-	local quoted_pipe = vim.fn.shellescape(pipe)
-	vim.system({ 'sh', '-c', 'if [ -p ' .. quoted_pipe .. ' ]; then printf "done\\n" > ' .. quoted_pipe .. '; fi' })
+	local on_close = state.on_close
+	if on_close then
+		vim.schedule(on_close)
+	else
+		local quoted_pipe = vim.fn.shellescape(pipe)
+		vim.system({ 'sh', '-c', 'if [ -p ' .. quoted_pipe .. ' ]; then printf "done\\n" > ' .. quoted_pipe .. '; fi' })
+	end
 	vim.schedule(function()
 		local host = vim.env.HC_TERMINAL_ID
 		if state.minimized then

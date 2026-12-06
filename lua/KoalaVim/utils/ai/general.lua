@@ -1156,6 +1156,31 @@ local function host_leave_editor(agent_pane, restore_zoom)
 	require('KoalaVim.utils.ai.host').leave_editor(agent_pane, restore_zoom)
 end
 
+--- Open phase for Claude in an editor pane: the pane edits a scratch copy (Claude reads
+--- and may delete `file` once we return), and closing it hands the text back like the
+--- split does (`deliver_editor_return`).
+---@param file string
+---@param agent_pane string
+---@return string scratch, fun() on_close
+local function claude_scratch(file, agent_pane)
+	local ok, lines = pcall(vim.fn.readfile, file)
+	if not ok or #lines == 0 then
+		lines = { '' }
+	end
+	local scratch = vim.fn.tempname() .. '-' .. vim.fs.basename(file)
+	vim.fn.writefile(lines, scratch)
+	return scratch, function()
+		local read_ok, edited = pcall(vim.fn.readfile, scratch)
+		os.remove(scratch)
+		if read_ok and #edited == 0 then
+			edited = { '' }
+		end
+		if read_ok and not vim.deep_equal(edited, lines) then
+			deliver_editor_return({ lines = edited, target = { pane = agent_pane } })
+		end
+	end
+end
+
 --- Open phase for Claude: edit a scratch copy and return at once, so Claude is released
 --- and keeps rendering. The edited text goes back through a second `$EDITOR` call (see
 --- `write_editor_return`), triggered by Ctrl-G when the split closes.
@@ -1279,20 +1304,33 @@ function M.open_editor_file(file, pipe, caller_pane)
 	local host = require('KoalaVim.utils.ai.host')
 	-- An agent in another pane keeps focus there; move it to Neovim's pane and back on close
 	local agent_pane = host.agent_of(caller_pane)
+	-- Claude: non-blocking two-phase exchange (the FIFO is unused, the proxy exits on the
+	-- marker). Wherever the edit happens, the return phase only writes the edited text.
+	local claude = is_claude_prompt_file(file)
+	if claude and pending_return then
+		return write_editor_return(file)
+	end
+
+	-- The edit itself: in its own mux pane (`ai.mux.editor`), else in a split of this Neovim
 	if mux_editor and agent_pane then
 		local kind = host.kind()
-		local opened = kind == 'herdr' and require('KoalaVim.utils.ai.mux_editor').open(file, pipe, caller_pane, mux_editor)
-			or kind == 'herdr_app' and require('KoalaVim.utils.ai.app_editor').open(file, pipe, caller_pane, mux_editor)
-		if opened then
-			return ''
+		local editor = kind == 'herdr' and require('KoalaVim.utils.ai.mux_editor')
+			or kind == 'herdr_app' and require('KoalaVim.utils.ai.app_editor')
+		if editor then
+			local edit_file, on_close = file, nil
+			if claude then
+				edit_file, on_close = claude_scratch(file, agent_pane)
+			end
+			if editor.open(edit_file, pipe, caller_pane, mux_editor, on_close) then
+				return claude and EDITOR_DONE or ''
+			end
+			if edit_file ~= file then
+				os.remove(edit_file)
+			end
 		end
 	end
 
-	-- Claude: non-blocking two-phase exchange (the FIFO is unused, the proxy exits on the marker)
-	if is_claude_prompt_file(file) then
-		if pending_return then
-			return write_editor_return(file)
-		end
+	if claude then
 		return open_claude_prompt(file, agent_pane)
 	end
 

@@ -120,6 +120,31 @@ with tempfile.TemporaryDirectory(prefix='kv-app-', dir='/tmp') as directory:
         zoom = [a for n, a in calls if n == 'pane.zoom']
         assert zoom == [{'pane': 'p2', 'mode': 'on'}], zoom
         print('ok: herdr-app proxy editor', names)
+
+        # Claude's handoff: an on_close callback replaces the FIFO release.
+        (root / 'app.log').unlink()
+        scratch = root / 'claude-prompt-1.md'
+        scratch.write_text('hi\n')
+        pipe2 = root / 'proxy2.fifo'
+        os.mkfifo(pipe2)
+        reader = os.open(pipe2, os.O_RDONLY | os.O_NONBLOCK)
+        expr = ("luaeval('require(\"KoalaVim.utils.ai.app_editor\").open(_A[1], _A[2], \"t2\", \"pane-down\", "
+                "function() vim.g.closed = vim.fn.readfile(_A[1]) end)', "
+                f"['{scratch}', '{pipe2}'])")
+        opened = subprocess.check_output([nvim, '--headless', '--server', sock, '--remote-expr', expr],
+                                         env=env, text=True, timeout=10).strip()
+        assert opened in ('v:true', 'true', '1'), opened
+
+        def closed():
+            return subprocess.check_output([nvim, '--headless', '--server', sock, '--remote-expr',
+                                            "json_encode(get(g:, 'closed', v:null))"], env=env, text=True).strip()
+
+        wait_for(lambda: closed() != 'null', 'on_close')
+        assert json.loads(closed()) == ['hi', 'edited in the app editor'], closed()
+        time.sleep(.3)
+        assert os.read(reader, 100) == b'', 'the FIFO was written'
+        os.close(reader)
+        print('ok: herdr-app editor hands Claude prompts back through on_close')
     finally:
         host.terminate()
         host.wait(5)

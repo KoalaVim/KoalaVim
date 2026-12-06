@@ -160,8 +160,9 @@ end
 ---@param pipe string
 ---@param caller_pane string
 ---@param layout string
+---@param on_close? fun() runs on close instead of releasing the proxy (Claude's handoff)
 ---@return boolean opened
-function M.open(file, pipe, caller_pane, layout)
+function M.open(file, pipe, caller_pane, layout, on_close)
 	local direction = ({ ['pane-right'] = 'right', ['pane-down'] = 'down' })[layout]
 	if layout ~= 'floating' and not direction then
 		vim.notify('Invalid ai.mux.editor: ' .. tostring(layout), vim.log.levels.WARN)
@@ -249,7 +250,7 @@ function M.open(file, pipe, caller_pane, layout)
 		layouts[pipe] = saved_layout
 		resize_to(saved_layout, saved_layout.small)
 	end
-	pending[pipe] = true
+	pending[pipe] = { on_close = on_close }
 	local opened, err = request('plugin.pane.open', params)
 	if not opened then
 		if saved_layout then
@@ -269,14 +270,20 @@ end
 --- Release the agent immediately, then remove the temporary editor pane and
 --- restore its layout. Completion can arrive from both Neovim and its wrapper.
 function M.finish(pipe, agent, editor_pane, restore_zoom, floating)
-	if not pending[pipe] then
+	local state = pending[pipe]
+	if not state then
 		return 1
 	end
 	pending[pipe] = nil
+	local on_close = state.on_close
 	local saved_layout = layouts[pipe]
 	layouts[pipe] = nil
-	local quoted_pipe = vim.fn.shellescape(pipe)
-	vim.system({ 'sh', '-c', 'if [ -p ' .. quoted_pipe .. ' ]; then printf "done\\n" > ' .. quoted_pipe .. '; fi' })
+	if on_close then
+		vim.schedule(on_close)
+	else
+		local quoted_pipe = vim.fn.shellescape(pipe)
+		vim.system({ 'sh', '-c', 'if [ -p ' .. quoted_pipe .. ' ]; then printf "done\\n" > ' .. quoted_pipe .. '; fi' })
+	end
 	vim.schedule(function()
 		if floating == '1' then
 			request('popup.close', {})
