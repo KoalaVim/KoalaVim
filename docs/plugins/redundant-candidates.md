@@ -18,7 +18,7 @@ All plugins still listed here have been reviewed and **decided kept** — they r
 | [ChatGPT.nvim](https://github.com/jackMort/ChatGPT.nvim) (if present) | AI | Pre-agent chat UI — superseded by `sidekick.nvim` CLI agents. | Kept |
 | [cmp-look](https://github.com/octaltree/cmp-look) | Autocomplete | Dictionary completion via `look(1)` is low-signal noise compared to AI NES/completions. | Kept |
 | [cmp-calc](https://github.com/hrsh7th/cmp-calc) | Autocomplete | Tiny calculator source — trivially handled by AI or `:=`. | Kept |
-| [cmp-git](https://github.com/petertriho/cmp-git) | Autocomplete | AI agents draft issue/PR references and commit messages better; commit hooks cover prefixes. | Kept |
+| [blink-cmp-git](https://github.com/Kaiser-Yang/blink-cmp-git) | Autocomplete | AI agents draft issue/PR references and commit messages better; commit hooks cover prefixes. | Kept |
 | [telescope-dict.nvim](https://code.sitosis.com/rudism/telescope-dict.nvim) | Telescope | Synonyms and spell suggestions are first-class AI tasks. | Kept |
 
 ## Tier 2 — candidates worth reconsidering
@@ -36,7 +36,7 @@ All plugins still listed here have been reviewed and **decided kept** — they r
 Plugins that at first glance look duplicated by AI but actually still carry their weight:
 
 - **sidekick.nvim** (ai.lua) — primary AI integration, keep.
-- **nvim-cmp + cmp-nvim-lsp + cmp-buffer + cmp-path + cmp-cmdline** — still the core completion engine; only the *long-tail* sources (look, calc, git) are redundant.
+- **blink.cmp** (with its built-in LSP, buffer, path and cmdline sources) — still the core completion engine; only the *long-tail* sources (look, calc, git) are redundant.
 - **gitsigns / fugitive / neogit / codediff / vim-flog / octo / git-messenger** — git UX plugins that operate on concrete repo state; AI doesn't replace interactive staging, blame, or PR review.
 - **telescope + fzf-native + live-grep-args** — primary navigation; AI complements but does not replace fuzzy finding.
 - **nvim-dap / nvim-dap-ui / nvim-dap-virtual-text / goto-breakpoints** — interactive debugging state cannot be prompt-driven.

@@ -62,9 +62,8 @@ function M.open(file, pipe, agent, layout, on_close)
 		end
 		return false
 	end
-	local root = vim.fs.dirname(
-		vim.api.nvim_get_runtime_file('external-configs/herdr-editor/herdr-plugin.toml', false)[1] or ''
-	)
+	local root =
+		vim.fs.dirname(vim.api.nvim_get_runtime_file('external-configs/herdr-editor/herdr-plugin.toml', false)[1] or '')
 	if root == '' or root == '.' then
 		vim.notify('KoalaVim herdr-editor files are missing; opening the editor in Neovim', vim.log.levels.WARN)
 		return false

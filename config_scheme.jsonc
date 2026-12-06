@@ -161,13 +161,58 @@
             }
         },
         "autocomplete": {
-            "description": "Autocompletion (nvim-cmp) settings",
+            "description": "Autocompletion (blink.cmp) settings",
             "type": "object",
             "properties": {
                 "ghost_text": {
                     "description": "Preview the selected (or first) completion inline after the cursor, highlighted as CmpGhostText",
                     "type": "boolean",
                     "default": true
+                },
+                "menu_height": {
+                    "description": "How many completions the menu shows at once; the rest are reached by scrolling",
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 5
+                },
+                "kind_icons": {
+                    "description": "Icons for completion item kinds, overriding blink.cmp's defaults (e.g. { \"Function\": \"󰊕\" })",
+                    "type": "object",
+                    "propertyNames": {
+                        "enum": [
+                            "Text",
+                            "Method",
+                            "Function",
+                            "Constructor",
+                            "Field",
+                            "Variable",
+                            "Class",
+                            "Interface",
+                            "Module",
+                            "Property",
+                            "Unit",
+                            "Value",
+                            "Enum",
+                            "Keyword",
+                            "Snippet",
+                            "Color",
+                            "File",
+                            "Reference",
+                            "Folder",
+                            "EnumMember",
+                            "Constant",
+                            "Struct",
+                            "Event",
+                            "Operator",
+                            "TypeParameter"
+                        ]
+                    },
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "default": {
+                        "Text": ""
+                    }
                 }
             }
         },

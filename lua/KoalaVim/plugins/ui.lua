@@ -312,10 +312,9 @@ table.insert(M, {
 					enabled = true,
 				},
 				override = {
-					-- Override `vim.lsp.buf.hover` and `nvim-cmp` doc formatter with `noice` doc formatter.
+					-- Override `vim.lsp.buf.hover` doc formatter with `noice` doc formatter.
 					['vim.lsp.util.convert_input_to_markdown_lines'] = true,
 					['vim.lsp.util.stylize_markdown'] = true,
-					['cmp.entry.get_documentation'] = true,
 				},
 				progress = {
 					-- Using fidget.nvim instead

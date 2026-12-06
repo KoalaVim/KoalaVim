@@ -155,8 +155,9 @@ function M.items(results)
 	local tools = require('sidekick.config').tools()
 
 	for _, account in ipairs(results.accounts and results.accounts.accounts or {}) do
-		local org = account.organizationName and not account.organizationName:find(account.email, 1, true)
-			and (' (' .. account.organizationName .. ')')
+		local org = account.organizationName
+				and not account.organizationName:find(account.email, 1, true)
+				and (' (' .. account.organizationName .. ')')
 			or ''
 		local usage, usage_hl = usage_text(account)
 		items[#items + 1] = {
@@ -186,7 +187,13 @@ function M.items(results)
 			items[#items + 1] = {
 				kind = 'agent',
 				agent = agent,
-				text = ('%s %s %s %s %s'):format(agent.number or '', agent.space, agent.title, agent.status or '', agent.kind or ''),
+				text = ('%s %s %s %s %s'):format(
+					agent.number or '',
+					agent.space,
+					agent.title,
+					agent.status or '',
+					agent.kind or ''
+				),
 			}
 		end
 	else
@@ -311,7 +318,9 @@ function M.confirm(item)
 	if item.kind == 'account' then
 		if item.account.usageStatus == 'relogin_required' then
 			vim.notify(
-				('cswap account %s needs a re-login: log in with Claude Code, then run `cswap add`'):format(item.account.email),
+				('cswap account %s needs a re-login: log in with Claude Code, then run `cswap add`'):format(
+					item.account.email
+				),
 				vim.log.levels.WARN
 			)
 		end

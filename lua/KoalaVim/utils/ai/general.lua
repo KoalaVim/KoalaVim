@@ -1169,16 +1169,17 @@ local function claude_scratch(file, agent_pane)
 	end
 	local scratch = vim.fn.tempname() .. '-' .. vim.fs.basename(file)
 	vim.fn.writefile(lines, scratch)
-	return scratch, function()
-		local read_ok, edited = pcall(vim.fn.readfile, scratch)
-		os.remove(scratch)
-		if read_ok and #edited == 0 then
-			edited = { '' }
+	return scratch,
+		function()
+			local read_ok, edited = pcall(vim.fn.readfile, scratch)
+			os.remove(scratch)
+			if read_ok and #edited == 0 then
+				edited = { '' }
+			end
+			if read_ok and not vim.deep_equal(edited, lines) then
+				deliver_editor_return({ lines = edited, target = { pane = agent_pane } })
+			end
 		end
-		if read_ok and not vim.deep_equal(edited, lines) then
-			deliver_editor_return({ lines = edited, target = { pane = agent_pane } })
-		end
-	end
 end
 
 --- Open phase for Claude: edit a scratch copy and return at once, so Claude is released

@@ -35,7 +35,9 @@ local app = {
 		},
 		{
 			name = 'herdr',
-			tabs = { { name = 'review', terminals = { { terminal = 't1', status = 'blocked', app = 'codex', number = 1 } } } },
+			tabs = {
+				{ name = 'review', terminals = { { terminal = 't1', status = 'blocked', app = 'codex', number = 1 } } },
+			},
 		},
 	},
 }
@@ -43,7 +45,12 @@ local accounts = {
 	activeAccountNumber = 2,
 	accounts = {
 		{ number = 1, email = 'a@x.com', usageStatus = 'relogin_required' },
-		{ number = 2, email = 'b@x.com', usageStatus = 'ok', usage = { fiveHour = { pct = 40 }, sevenDay = { pct = 12 } } },
+		{
+			number = 2,
+			email = 'b@x.com',
+			usageStatus = 'ok',
+			usage = { fiveHour = { pct = 40 }, sevenDay = { pct = 12 } },
+		},
 	},
 }
 local outputs = {
@@ -118,7 +125,10 @@ calls = {}
 sessions.attach_agent(agents[2])
 local Session = require('sidekick.cli.session')
 local s = Session._attached['herdr-app:t2']
-assert(s and s.backend == 'herdr_app' and s.hc_terminal == 't2' and s.tool.name == 'claude', vim.inspect(Session._attached))
+assert(
+	s and s.backend == 'herdr_app' and s.hc_terminal == 't2' and s.tool.name == 'claude',
+	vim.inspect(Session._attached)
+)
 assert(vim.tbl_count(Session._attached) == 1, vim.inspect(vim.tbl_keys(Session._attached)))
 assert(vim.tbl_contains(calls, 'hc label t2 sidekick.host=nvim'), vim.inspect(calls))
 assert(
@@ -131,16 +141,25 @@ assert(sessions.agents(results)[2].attached)
 
 -- Attaching to another agent swaps the target.
 sessions.attach_agent(agents[1])
-assert(Session._attached['herdr-app:t2'] == nil and Session._attached['herdr-app:t1'], vim.inspect(vim.tbl_keys(Session._attached)))
+assert(
+	Session._attached['herdr-app:t2'] == nil and Session._attached['herdr-app:t1'],
+	vim.inspect(vim.tbl_keys(Session._attached))
+)
 assert(Session._attached['herdr-app:t1'].tool.name == 'codex')
-assert(vim.wait(500, function()
-	return sessions.status == '󰚩 1 review'
-end, 10), tostring(sessions.status))
+assert(
+	vim.wait(500, function()
+		return sessions.status == '󰚩 1 review'
+	end, 10),
+	tostring(sessions.status)
+)
 
 -- Detaching clears the statusline.
 Session.detach(Session._attached['herdr-app:t1'])
-assert(vim.wait(500, function()
-	return sessions.status == nil
-end, 10), tostring(sessions.status))
+assert(
+	vim.wait(500, function()
+		return sessions.status == nil
+	end, 10),
+	tostring(sessions.status)
+)
 
 print('ok')
