@@ -34,6 +34,11 @@ local function ai_mode(args)
 	local general = require('KoalaVim.utils.ai.general')
 	local parts = vim.split(vim.trim(args or ''), '%s+', { trimempty = true })
 	local tool = table.remove(parts, 1)
+	-- A leading flag means no tool was given: the flags go to the default tool
+	if tool and vim.startswith(tool, '-') then
+		table.insert(parts, 1, tool)
+		tool = nil
+	end
 	if tool and tool ~= '' then
 		general.set_default_tool(tool)
 
@@ -48,31 +53,49 @@ local function ai_mode(args)
 		tool = general.get_default_tool()
 	end
 
-	-- On restart, resume the previous claude conversation unless args already pick a session
-	if vim.env.KOALA_RESTART and tool and general.tool_agent(tool) == 'claude' then
-		local resumes = { ['--continue'] = true, ['-c'] = true, ['--resume'] = true, ['-r'] = true }
-		local has_resume = vim.iter(parts):any(function(p)
-			return resumes[p] or vim.startswith(p, '--resume=')
-		end)
-		if not has_resume then
-			table.insert(parts, '--continue')
+	-- Give `name` the remaining args. Applied once a tool is known: right away, or after the
+	-- picker when there's no default tool (so flags like `ai --continue` aren't dropped).
+	local applied = false
+	local function apply_args(name)
+		applied = true
+		local tool_parts = vim.deepcopy(parts)
+
+		-- On restart, resume the previous claude conversation unless args already pick a session
+		if vim.env.KOALA_RESTART and general.tool_agent(name) == 'claude' then
+			local resumes = { ['--continue'] = true, ['-c'] = true, ['--resume'] = true, ['-r'] = true }
+			local has_resume = vim.iter(tool_parts):any(function(p)
+				return resumes[p] or vim.startswith(p, '--resume=')
+			end)
+			if not has_resume then
+				table.insert(tool_parts, '--continue')
+			end
 		end
+
+		if vim.tbl_isempty(tool_parts) then
+			return true
+		end
+		local config = require('sidekick.config')
+		local tool_config = config.cli.tools[name]
+		if not tool_config then
+			health.error(('Unknown Sidekick tool `%s`'):format(name))
+			return false
+		end
+
+		local cmd = vim.deepcopy(config.get_tool(name).cmd)
+		vim.list_extend(cmd, tool_parts)
+		tool_config.cmd = cmd
+		return true
 	end
 
-	if tool and not vim.tbl_isempty(parts) then
-		local config = require('sidekick.config')
-		local tool_config = config.cli.tools[tool]
-		if not tool_config then
-			health.error(('Unknown Sidekick tool `%s`'):format(tool))
-			return
-		end
-
-		local cmd = vim.deepcopy(config.get_tool(tool).cmd)
-		vim.list_extend(cmd, parts)
-		tool_config.cmd = cmd
+	if tool and not apply_args(tool) then
+		return
 	end
 
 	general.with_default_tool(function(opts)
+		-- Tool picked in the picker (no default tool): give it the args now
+		if not applied and opts.name and not apply_args(opts.name) then
+			return
+		end
 		require('sidekick.cli.state').with(function(state, _, created)
 			if (state.session.backend == 'herdr' or state.session.backend == 'herdr_app') and not state.terminal then
 				if vim.env.KOALA_MODE == 'ai' and vim.bo.filetype ~= 'alpha' then
