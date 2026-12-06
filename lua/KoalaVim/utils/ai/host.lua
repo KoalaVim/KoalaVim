@@ -89,6 +89,27 @@ local function app_do(command, args, on_fail)
 	end)
 end
 
+--- Close the herdr-app panes of the agents this Neovim started (a restart starts them
+--- again, `--continue`d). Detaching leaves a herdr-app agent running, and agents only
+--- attached to (`<leader>as`) stay. Waits, as Neovim is about to quit.
+function M.close_owned_agents()
+	if M.kind() ~= 'herdr_app' then
+		return
+	end
+	local ok, State = pcall(require, 'sidekick.cli.state')
+	if not ok then
+		return
+	end
+	local app = require('sidekick.cli.session.herdr_app')
+	for _, state in ipairs(State.get({ attached = true })) do
+		local id, kind = M.native_id(state.session)
+		local pane = kind == 'herdr_app' and M.owned(state.session) and app.pane_of(id)
+		if pane then
+			app.app('pane.close', { pane = pane })
+		end
+	end
+end
+
 --- Focus a herdr pane via herdr's control socket.
 ---@param pane_id string
 local function herdr_focus(pane_id)

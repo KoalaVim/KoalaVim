@@ -14,6 +14,8 @@ function M.restart_nvim()
 
 	local sidekick_ok, sidekick_cli = pcall(require, 'sidekick.cli')
 	if sidekick_ok then
+		-- herdr-app agents run in panes of their own, which closing sidekick leaves open
+		pcall(require('KoalaVim.utils.ai.host').close_owned_agents)
 		sidekick_cli.close()
 		vim.schedule(function()
 			api.nvim_feedkeys(':wqa\n', 'n', false)
