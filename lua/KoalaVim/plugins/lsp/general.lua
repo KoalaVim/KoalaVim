@@ -534,7 +534,7 @@ table.insert(M, {
 	end,
 	keys = {
 		{
-			'<M-n>',
+			'<leader><M-n>',
 			function()
 				require('nvim-navbuddy').open()
 			end,
