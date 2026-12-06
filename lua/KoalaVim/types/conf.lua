@@ -56,6 +56,7 @@
 
 ---@class KoalaVim.Conf.autocomplete
 ---@field ghost_text boolean
+---@field kind_icons table<string, string> kind name -> icon, overriding blink.cmp's
 
 ---@class KoalaVim.Conf.editor
 ---@field indent KoalaVim.Conf.editor.indent

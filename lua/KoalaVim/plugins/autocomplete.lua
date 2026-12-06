@@ -63,20 +63,6 @@ local function drop_typed_keywords(ctx, items)
 	end, items)
 end
 
--- Nerd Fonts v3 removed the old Material Design range (U+F500-U+FD46): those
--- icons draw as unrelated glyphs (U+FC20 is an Arabic ligature), so blink's own
--- icons replace them
-local function current_nerd_font_icons(icons)
-	local kept = {}
-	for kind, icon in pairs(icons) do
-		local cp = vim.fn.char2nr(icon)
-		if cp < 0xF500 or cp > 0xFD46 then
-			kept[kind] = icon
-		end
-	end
-	return kept
-end
-
 -- Plain words: without a kind blink would label them Property
 local function as_text(_, items)
 	local text = require('blink.cmp.types').CompletionItemKind.Text
@@ -207,7 +193,8 @@ table.insert(M, {
 			appearance = {
 				-- Fall back to ofirkai's Cmp* highlights
 				use_nvim_cmp_as_default = true,
-				kind_icons = current_nerd_font_icons(ofirkai_cmp.kind_icons),
+				-- blink's icons, with any the user set in `autocomplete.kind_icons`
+				kind_icons = require('KoalaVim').conf.autocomplete.kind_icons,
 			},
 			completion = {
 				list = {
@@ -218,7 +205,7 @@ table.insert(M, {
 				menu = vim.tbl_extend('force', window, {
 					max_height = 15,
 					draw = {
-						columns = { { 'kind_icon' }, { 'label', 'label_description', gap = 1 } },
+						columns = { { 'kind_icon' }, { 'label' } },
 						components = {
 							label = { width = { max = 50 } },
 						},
@@ -346,11 +333,12 @@ table.insert(M, {
 	end,
 	config = function(_, opts)
 		-- Before blink sets its own default link, and again after every colorscheme
-		local function link_ghost_text()
+		local function set_highlights()
 			vim.api.nvim_set_hl(0, 'BlinkCmpGhostText', { link = 'CmpGhostText' })
+			vim.api.nvim_set_hl(0, 'BlinkCmpKindText', { fg = '#c3a6ff' }) -- light purple
 		end
-		link_ghost_text()
-		vim.api.nvim_create_autocmd('ColorScheme', { callback = link_ghost_text })
+		set_highlights()
+		vim.api.nvim_create_autocmd('ColorScheme', { callback = set_highlights })
 		require('blink.cmp').setup(opts)
 	end,
 })

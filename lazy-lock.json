@@ -14,7 +14,7 @@
   "checkmate.nvim": { "branch": "main", "commit": "7b9dc684c043c8037d36b07d082190eb3325289d" },
   "cmp-agents-skills": { "branch": "main", "commit": "05478eda53b828488adf90cb11a7c65a5075fa77" },
   "cmp-calc": { "branch": "main", "commit": "5947b412da67306c5b68698a02a846760059be2e" },
-  "cmp-fuzzy-dictionary": { "branch": "main", "commit": "84bcfcdf16e711accfe4fd1999c329536b9c26c4" },
+  "cmp-fuzzy-dictionary": { "branch": "faster-matching", "commit": "5954f1247113c41ee6b1b3b2e1e28792d0984440" },
   "cmp-fuzzy-herdr": { "branch": "main", "commit": "cc26721e1561383862706ded65a63a6477314df3" },
   "cmp-snippy": { "branch": "master", "commit": "6e39210aa3a74e2bf6462f492eaf0d436cd2b7d3" },
   "codediff.nvim": { "branch": "main", "commit": "3796d5c351cb2a2a18327d797bb77e4d9925df4e" },

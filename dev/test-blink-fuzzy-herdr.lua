@@ -10,7 +10,7 @@ package.preload['ofirkai.plugins.nvim-cmp'] = function()
 	return { kind_icons = {}, design = {} }
 end
 package.preload.KoalaVim = function()
-	return { conf = { autocomplete = { ghost_text = true } } }
+	return { conf = { autocomplete = { ghost_text = true, kind_icons = { Function = 'F' } } } }
 end
 
 local specs = dofile(root .. '/lua/KoalaVim/plugins/autocomplete.lua')
@@ -59,6 +59,16 @@ assert(index(cmdline_sources('/', 'foo'), 'fuzzy_herdr'))
 assert(not index(cmdline_sources(':', 'e foo'), 'fuzzy_herdr'))
 assert(#cmdline_sources(':', 'Man printf') == 0, ':Man arguments are not completed')
 vim.fn.getcmdtype = getcmdtype
+
+-- Every LSP kind has an icon: blink's defaults, overridden by autocomplete.kind_icons
+local icons =
+	vim.tbl_deep_extend('force', require('blink.cmp.config').appearance.kind_icons, opts.appearance.kind_icons)
+for name, value in pairs(require('blink.cmp.types').CompletionItemKind) do
+	if type(name) == 'string' then
+		assert(icons[name] and icons[name] ~= '', 'no icon for kind ' .. name)
+	end
+end
+assert(icons.Function == 'F', 'autocomplete.kind_icons overrides a default')
 
 print('KoalaVim blink integration: dependencies, four source contexts and ranking passed')
 vim.cmd('qa!')
