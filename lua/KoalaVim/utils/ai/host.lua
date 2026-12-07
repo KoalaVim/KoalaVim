@@ -111,7 +111,7 @@ function M.close_owned_agents()
 end
 
 -- How often attached agents in panes of their own are checked for having gone away
-local WATCH_INTERVAL = 2000
+local WATCH_INTERVAL = 500
 
 --- Check whether an agent's pane/terminal is still there: `cb(true)` alive, `cb(false)`
 --- gone, `cb(nil)` unknown (the check itself failed).
