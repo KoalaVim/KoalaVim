@@ -141,7 +141,13 @@ table.insert(M, {
 		{
 			'<M-z>',
 			function()
-				if require('KoalaVim.utils.ai.host').kind() and require('KoalaVim.utils.ai.general').zoom_herdr() then
+				local host = require('KoalaVim.utils.ai.host')
+				-- herdr-app: Alt-z zooms the pane you're in, this Neovim's (the agent's
+				-- pane zooms with its own Alt-z)
+				if host.kind() == 'herdr_app' and require('KoalaVim.utils.ai.general').zoom_self() then
+					return
+				end
+				if host.kind() and require('KoalaVim.utils.ai.general').zoom_herdr() then
 					return
 				end
 				vim.cmd('NeoZoomToggle')

@@ -1507,6 +1507,17 @@ function M.zoom_herdr(state, enabled)
 	return false
 end
 
+--- herdr-app: toggles the zoom of this Neovim's own pane. False when it can't.
+---@return boolean
+function M.zoom_self()
+	local ok, app = pcall(require, 'sidekick.cli.session.herdr_app')
+	local pane = ok and app.pane_of(vim.env.HC_TERMINAL_ID)
+	if not pane then
+		return false
+	end
+	return app.app('pane.zoom', { pane = pane }) ~= nil
+end
+
 ---@param state? sidekick.cli.State
 ---@param enabled? boolean
 function M.zoom_sidekick(state, enabled)
