@@ -110,6 +110,125 @@ function M.close_owned_agents()
 	end
 end
 
+-- How often attached agents in panes of their own are checked for having gone away
+local WATCH_INTERVAL = 2000
+
+--- Check whether an agent's pane/terminal is still there: `cb(true)` alive, `cb(false)`
+--- gone, `cb(nil)` unknown (the check itself failed).
+---@param id string
+---@param kind 'herdr'|'herdr_app'
+---@param cb fun(alive: boolean?)
+local function probe(id, kind, cb)
+	local cmd = kind == 'herdr_app' and { 'hc', 'get', id, '--json' } or { 'herdr', 'pane', 'get', id }
+	local ok = pcall(vim.system, cmd, { text = true }, function(out)
+		local alive
+		if kind == 'herdr_app' then
+			local decoded, data = pcall(vim.json.decode, out.stdout or '')
+			if decoded and type(data) == 'table' then
+				if type(data.error) == 'table' then
+					alive = data.error.kind ~= 'not_found' and nil or false
+				else
+					alive = data.state == 'live'
+				end
+			end
+		else
+			alive = out.code == 0
+		end
+		vim.schedule(function()
+			cb(alive)
+		end)
+	end)
+	if not ok then
+		cb(nil)
+	end
+end
+
+local watch_timer ---@type uv.uv_timer_t?
+-- Attached agents in panes of their own, by session id: their pane/terminal and its kind
+local tracked = {} ---@type table<string, {id:string, kind:'herdr'|'herdr_app', misses:integer}>
+
+local function stop_watch()
+	if watch_timer and not watch_timer:is_closing() then
+		watch_timer:close()
+	end
+	watch_timer = nil
+end
+
+--- Sidekick detaches a session whose pane is gone as soon as anything asks for the
+--- attached sessions (`Session.attached()`), and the user detaches with `<leader>ad`, which
+--- leaves the agent running. So any detach of an agent in a pane of its own is checked:
+--- the pane gone and only a dashboard left quits Neovim, as closing an agent in a Neovim
+--- terminal does (config/autocmds/misc.lua).
+---@param sid string
+local function on_detach(sid)
+	local t = tracked[sid]
+	tracked[sid] = nil
+	if not next(tracked) then
+		stop_watch()
+	end
+	if not t then
+		return
+	end
+	probe(t.id, t.kind, function(alive)
+		if alive == false then
+			require('KoalaVim.utils.windows').quit_if_nothing_left()
+		end
+	end)
+end
+
+--- Nothing else may ask sidekick for the attached sessions, so poll the panes too.
+local function check_external()
+	local ok, Session = pcall(require, 'sidekick.cli.session')
+	if not ok or not next(tracked) then
+		return stop_watch()
+	end
+	for sid, t in pairs(tracked) do
+		probe(t.id, t.kind, function(alive)
+			local session = Session._attached[sid]
+			if tracked[sid] ~= t or not session then
+				return
+			end
+			if alive then
+				t.misses = 0
+			elseif alive == false then
+				-- herdr's CLI exits non-zero on any error: wait for a second miss
+				t.misses = t.misses + 1
+				if t.kind == 'herdr_app' or t.misses >= 2 then
+					Session.detach(session) -- emits SidekickCliDetach -> on_detach
+				end
+			end
+		end)
+	end
+end
+
+--- Track the attached agents that run in panes of their own, and watch their panes.
+function M.watch_external()
+	local ok, Session = pcall(require, 'sidekick.cli.session')
+	if not ok or not M.kind() then
+		return
+	end
+	-- `_attached`, not `attached()`: that checks every session synchronously
+	for sid, session in pairs(Session._attached) do
+		local id, kind = M.native_id(session)
+		if id and kind and not (tracked[sid] and tracked[sid].id == id) then
+			tracked[sid] = { id = id, kind = kind, misses = 0 }
+		end
+	end
+	if next(tracked) and not watch_timer then
+		watch_timer = vim.uv.new_timer()
+		if watch_timer then
+			watch_timer:start(WATCH_INTERVAL, WATCH_INTERVAL, vim.schedule_wrap(check_external))
+		end
+	end
+end
+
+---@param sid? string
+function M.on_detach(sid)
+	if sid then
+		on_detach(sid)
+	end
+end
+
 --- Focus a herdr pane via herdr's control socket.
 ---@param pane_id string
 local function herdr_focus(pane_id)

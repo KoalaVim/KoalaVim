@@ -14,6 +14,33 @@ function M.get_all_non_floating_wins()
 	return non_floating_wins
 end
 
+--- Quit Neovim when all that's left is a dashboard: a single tab and no listed buffer
+--- with a name or unsaved changes (`ignore_buf` aside). Used when the agent's terminal
+--- or external pane goes away.
+---@param ignore_buf? integer
+function M.quit_if_nothing_left(ignore_buf)
+	local non_floating_tabs = 0
+	for _, t in ipairs(api.nvim_list_tabpages()) do
+		for _, w in ipairs(api.nvim_tabpage_list_wins(t)) do
+			if api.nvim_win_get_config(w).relative == '' then
+				non_floating_tabs = non_floating_tabs + 1
+				break
+			end
+		end
+	end
+	if non_floating_tabs > 1 then
+		return
+	end
+	for _, b in ipairs(api.nvim_list_bufs()) do
+		if b ~= ignore_buf and vim.bo[b].buflisted then
+			if api.nvim_buf_get_name(b) ~= '' or vim.bo[b].modified then
+				return
+			end
+		end
+	end
+	vim.cmd('qa!')
+end
+
 function M.find_win_by_buf(buf)
 	local win_ids = api.nvim_tabpage_list_wins(api.nvim_get_current_tabpage())
 	for _, win_id in ipairs(win_ids) do

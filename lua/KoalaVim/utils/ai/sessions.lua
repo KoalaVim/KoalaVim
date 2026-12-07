@@ -444,6 +444,20 @@ function M.setup()
 			vim.schedule(M.refresh)
 		end,
 	})
+	vim.api.nvim_create_autocmd('User', {
+		group = group,
+		pattern = 'SidekickCliAttach',
+		callback = function()
+			require('KoalaVim.utils.ai.host').watch_external()
+		end,
+	})
+	vim.api.nvim_create_autocmd('User', {
+		group = group,
+		pattern = 'SidekickCliDetach',
+		callback = function(ev)
+			require('KoalaVim.utils.ai.host').on_detach(ev.data and ev.data.id)
+		end,
+	})
 end
 
 return M
