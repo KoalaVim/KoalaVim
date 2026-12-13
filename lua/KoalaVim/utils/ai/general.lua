@@ -166,22 +166,27 @@ local function find_prompt_win()
 	end
 end
 
---- `ai.focus.<key>`: whether to focus the agent; on unless set to false.
+--- `ai.focus.<key>`: whether to focus the agent, or `default` when unset.
 ---@param key 'after_edit'|'on_send'
-local function focus_conf(key)
+---@param default boolean
+local function focus_conf(key, default)
 	local conf = require('KoalaVim').conf
 	local focus = conf and conf.ai and conf.ai.focus
-	return not (type(focus) == 'table' and focus[key] == false)
+	local value = type(focus) == 'table' and focus[key] or nil
+	if type(value) == 'boolean' then
+		return value
+	end
+	return default
 end
 
 --- Focus the agent once its prompt has been edited (`ai.focus.after_edit`).
 function M.focus_after_edit()
-	return focus_conf('after_edit')
+	return focus_conf('after_edit', true)
 end
 
---- Focus the agent on the other sends: context, files, prompts (`ai.focus.on_send`).
+--- Focus the agent on the other sends: context, files, prompts (`ai.focus.on_send`, off by default).
 function M.focus_on_send()
-	return focus_conf('on_send')
+	return focus_conf('on_send', false)
 end
 
 function M.focus_prompt_win()
