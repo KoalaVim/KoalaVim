@@ -1,7 +1,9 @@
 -- `ai.mux.editor` in the Herdr desktop app (herdr-app): the proxy editor runs in a
--- separate Neovim, in a pane split off the agent's, while this Neovim's pane is
--- minimized to a strip (`pane.minimize`). Closing the editor applies the prompt, gives
--- this pane its size back and returns to the agent (see mux_editor.lua for the herdr TUI).
+-- separate Neovim, in a pane split off the agent's. The tab's zoom is left as it is: a
+-- zoomed agent's zoom grows to hold the editor (herdr-app's split), an unzoomed agent just
+-- gets the editor beside it. Closing the editor applies the prompt and returns to the
+-- agent; its pane's close shrinks a grown zoom back to the agent (see mux_editor.lua for
+-- the herdr TUI).
 local M = {}
 
 --- `ai.mux.editor_size` as a share of the split pane, 0.05..0.95 (default half).
@@ -12,7 +14,7 @@ local function share()
 end
 
 -- Per proxy FIFO: what to undo when its editor closes.
----@type table<string, {agent:string, minimized:boolean, restore_zoom:boolean, on_close?:fun()}>
+---@type table<string, {agent:string, on_close?:fun()}>
 local pending = {}
 
 ---@param command string
@@ -75,7 +77,6 @@ function M.open(file, pipe, agent, layout, on_close)
 		return false
 	end
 	local host = vim.env.HC_TERMINAL_ID
-	local host_pane = shown[host]
 
 	-- The child uses the same Neovim and config as this one, with its own server and
 	-- no AI launch mode or session saving (external-configs/herdr-editor).
@@ -112,7 +113,7 @@ function M.open(file, pipe, agent, layout, on_close)
 		end
 	end
 
-	-- A split ends its tab's zoom; the agent's comes back when the editor closes.
+	-- Splitting a zoomed agent grows its zoom to hold the editor; an unzoomed tab stays so.
 	local reply, err = app('pane.split', {
 		direction = direction,
 		pane = agent_pane.pane,
@@ -130,16 +131,11 @@ function M.open(file, pipe, agent, layout, on_close)
 		return false
 	end
 
-	-- This Neovim gives its room to the agent and the editor while the prompt is open.
-	local minimized = false
-	if host_pane and host_pane.tab == agent_pane.tab and not host_pane.minimized then
-		minimized = app('pane.minimize', { pane = host_pane.pane, mode = 'on' }) ~= nil
-	end
-	pending[pipe] = { agent = agent, minimized = minimized, restore_zoom = agent_pane.zoomed, on_close = on_close }
+	pending[pipe] = { agent = agent, on_close = on_close }
 	return true
 end
 
---- Release the agent, give this Neovim's pane its size back and return focus. The
+--- Release the agent and return focus. The
 --- editor's pane closes with its Neovim. Called over RPC by the editor (init.lua or
 --- editor.sh), possibly twice.
 ---@param pipe string
@@ -158,21 +154,11 @@ function M.finish(pipe)
 		vim.system({ 'sh', '-c', 'if [ -p ' .. quoted_pipe .. ' ]; then printf "done\\n" > ' .. quoted_pipe .. '; fi' })
 	end
 	vim.schedule(function()
-		local host = vim.env.HC_TERMINAL_ID
-		if state.minimized then
-			app('pane.minimize', { terminal = host, mode = 'off' })
-		end
 		if not require('KoalaVim.utils.ai.general').focus_after_edit() then
-			app('pane.focus', { terminal = host })
+			app('pane.focus', { terminal = vim.env.HC_TERMINAL_ID })
 			return
 		end
 		app('pane.focus', { terminal = state.agent })
-		if state.restore_zoom then
-			local agent_pane = terminals()[state.agent]
-			if agent_pane then
-				app('pane.zoom', { pane = agent_pane.pane, mode = 'on' })
-			end
-		end
 	end)
 	return 1
 end
