@@ -28,5 +28,10 @@ vim.filetype.add({
 		mdc = 'markdown',
 		tmux = 'tmux',
 		tofu = 'terraform',
+		tpl = 'helm',
+	},
+	pattern = {
+		['.*/templates/.*%.yaml'] = 'helm',
+		['.*/templates/.*%.yml'] = 'helm',
 	},
 })
