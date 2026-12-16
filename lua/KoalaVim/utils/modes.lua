@@ -53,6 +53,15 @@ local function ai_mode(args)
 		tool = general.get_default_tool()
 	end
 
+	-- `kv --ai --prompt <msg>`: the agent's first message, as its last argument (`claude "<msg>"`).
+	-- Its own env var, since KOALA_ARGS is split on whitespace. Cleared so the agent's shells don't
+	-- inherit it, and not sent again when Neovim restarts (the conversation is resumed instead).
+	local prompt = vim.env.KOALA_AI_PROMPT
+	vim.env.KOALA_AI_PROMPT = nil
+	if vim.env.KOALA_RESTART or prompt == '' then
+		prompt = nil
+	end
+
 	-- Give `name` the remaining args. Applied once a tool is known: right away, or after the
 	-- picker when there's no default tool (so flags like `ai --continue` aren't dropped).
 	local applied = false
@@ -71,7 +80,7 @@ local function ai_mode(args)
 			end
 		end
 
-		if vim.tbl_isempty(tool_parts) then
+		if vim.tbl_isempty(tool_parts) and not prompt then
 			return true
 		end
 		local config = require('sidekick.config')
@@ -84,6 +93,17 @@ local function ai_mode(args)
 		local cmd = vim.deepcopy(config.get_tool(name).cmd)
 		vim.list_extend(cmd, tool_parts)
 		tool_config.cmd = cmd
+		if prompt then
+			-- Only the first session gets the message: later ones start with the args alone.
+			tool_config.cmd = vim.list_extend(vim.deepcopy(cmd), { prompt })
+			vim.api.nvim_create_autocmd('User', {
+				pattern = 'SidekickCliAttach',
+				once = true,
+				callback = function()
+					tool_config.cmd = cmd
+				end,
+			})
+		end
 		return true
 	end
 
