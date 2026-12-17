@@ -7,6 +7,10 @@ the proxy FIFO and the app commands: split off the agent, minimize the host, the
 give its size back and focus (and re-zoom) the agent.
 
     python3 dev/test-app-editor.py
+
+It also runs the agents-bridge path against a real `agents-bridge serve` (on PATH) in a temporary AGENTS_BRIDGE_DIR:
+the proxy hands the agent's $EDITOR call to `agents-bridge editor`, Neovim answers `editor.open` through this app
+editor and fills the result back, and the bridge's built-in herdr-app driver presses Ctrl-G through the fake app.
 """
 import json
 import os
@@ -54,8 +58,18 @@ end, 200)
 '''
 
 HOST_INIT = '''vim.opt.rtp:prepend(vim.env.KOALA_REPO)
-package.loaded['KoalaVim.utils.ai.general'] = { focus_after_edit = function() return true end }
+package.loaded['KoalaVim.utils.ai.general'] = {
+  focus_after_edit = function() return true end,
+  open_pane_editor = function(file, pipe, caller, on_close)
+    return require('KoalaVim.utils.ai.app_editor').open(file, pipe, caller, 'pane-down', on_close)
+  end,
+}
 package.loaded['KoalaVim'] = { conf = { ai = { mux = { editor = 'pane-down', editor_size = 30 } } } }
+-- the agent the bridge test edits for: a terminal of its own beside this Neovim (t1)
+package.loaded['sidekick.cli.session'] = { _attached = { s = { backend = 'herdr_app', hc_terminal = 't2' } } }
+if vim.env.AGENTS_BRIDGE_DIR then
+  require('KoalaVim.utils.ai.bridge_editor').setup({ force = true })
+end
 '''
 
 
@@ -66,6 +80,47 @@ def wait_for(check, what, timeout=15):
             return
         time.sleep(.05)
     raise AssertionError('Timed out waiting for ' + what)
+
+
+def remote(sock, env, expr):
+    return subprocess.check_output([nvim, '--headless', '--server', sock, '--remote-expr', expr],
+                                   env=env, text=True, timeout=10).strip()
+
+
+def bridge_path(root, sock, env, run_dir):
+    """The agent (terminal t2) presses Ctrl-G: `agents-bridge editor` reaches the bridge, which announces
+    editor.open to this Neovim; the app editor edits it and closing sends agent.fill, which the
+    bridge delivers through the agent's next `mdp editor` call after pressing Ctrl-G."""
+    # the agent's $EDITOR is the proxy; bridge.json names the `agents-bridge editor` it hands over to
+    editor = repo / 'bin/sidekick-editor-proxy-gedit'
+    assert 'editor' in json.loads((run_dir / 'bridge.json').read_text())
+    agent_env = dict(env, HC_TERMINAL_ID='t2')
+    agent_env.pop('NVIM', None)
+    wait_for(lambda: remote(sock, env, "luaeval('require(\"KoalaVim.utils.ai.bridge\").connected()')") in ('v:true', 'true', '1'),
+             'the bridge connection')
+    time.sleep(.3)  # the subscription follows the connection
+    (root / 'app.log').unlink(missing_ok=True)
+    box = root / 'claude-prompt-bridge.md'
+    box.write_text('box text')
+    # the first call announces the edit and returns at once, leaving the file as it was
+    subprocess.run([str(editor), str(box)], env=agent_env, check=True, timeout=15)
+    assert box.read_text() == 'box text'
+
+    def log():
+        path = root / 'app.log'
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def pressed():
+        return any(c[:2] == ['do', 'terminal.send_key'] and json.loads(c[2]) == {'terminal': 't2', 'keys': 'ctrl-g'}
+                   for c in log())
+    wait_for(lambda: any(c[:2] == ['do', 'pane.split'] for c in log()), 'the app editor split')
+    wait_for(pressed, 'the bridge pressing Ctrl-G for the filled text')
+    # the agent's next $EDITOR call is handed the edited prompt
+    second = root / 'claude-prompt-bridge-2.md'
+    second.write_text('stale')
+    subprocess.run([str(editor), str(second)], env=agent_env, check=True, timeout=15)
+    assert second.read_text() == 'box text\nedited in the app editor', repr(second.read_text())
+    print('ok: bridge: editor.open -> app editor -> agent.fill -> Ctrl-G -> text written on the next $EDITOR call')
 
 
 with tempfile.TemporaryDirectory(prefix='kv-app-', dir='/tmp') as directory:
@@ -86,6 +141,15 @@ with tempfile.TemporaryDirectory(prefix='kv-app-', dir='/tmp') as directory:
                XDG_STATE_HOME=str(root / 'state'), XDG_CACHE_HOME=str(root / 'cache'))
     for key in ('NVIM', 'HERDR_PANE_ID', 'KOALA_KVIM_CONF', 'KOALA_ENV_KVIM_CONF'):
         env.pop(key, None)
+    # A bridge of its own in a temporary state dir keeps the person's own bridge.json out of the tests
+    run_dir = root / 'run'
+    run_dir.mkdir()
+    agents_bridge = shutil.which('agents-bridge')
+    assert agents_bridge, 'agents-bridge is not on PATH (`make install` in its repo)'
+    env['AGENTS_BRIDGE_DIR'] = str(run_dir)
+    env['KOALA_BRIDGE_LOG'] = str(root / 'koalavim-agents-bridge.log')  # not the person's nvim log dir
+    subprocess.run([agents_bridge, 'serve', '--detach'], env=env, check=True, timeout=15)
+    wait_for(lambda: (run_dir / 'bridge.json').exists(), 'the bridge')
     sock = str(root / 'host.sock')
     host = subprocess.Popen([nvim, '--headless', '--listen', sock], env=env)
     try:
@@ -145,6 +209,9 @@ with tempfile.TemporaryDirectory(prefix='kv-app-', dir='/tmp') as directory:
         assert os.read(reader, 100) == b'', 'the FIFO was written'
         os.close(reader)
         print('ok: herdr-app editor hands Claude prompts back through on_close')
+
+        bridge_path(root, sock, env, run_dir)
     finally:
         host.terminate()
         host.wait(5)
+        subprocess.run([agents_bridge, 'stop'], env=env, timeout=15)

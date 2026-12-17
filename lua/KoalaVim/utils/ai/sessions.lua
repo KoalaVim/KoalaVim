@@ -458,6 +458,10 @@ function M.setup()
 			require('KoalaVim.utils.ai.host').on_detach(ev.data and ev.data.id)
 		end,
 	})
+	-- Edit agent prompts through agents-bridge when it is running
+	pcall(function()
+		require('KoalaVim.utils.ai.bridge_editor').setup()
+	end)
 end
 
 return M

@@ -145,7 +145,28 @@ local function ai_mode(args)
 	end)
 end
 
+--- `kv --edit-prompt --pane <file>`: the light KoalaVim an agent's prompt is edited in. The file is
+--- the current buffer, made a prompt buffer like the Ctrl-E split's (`sidekick_koala_prompt`,
+--- markdown under it), with no dashboard and no session. `bridge_editor` takes it from there.
+local function edit_prompt_mode(args)
+	local file = vim.env.KOALA_EDIT_PROMPT_FILE
+	if not file or file == '' then
+		file = vim.trim(args or '')
+	end
+	if file ~= '' and vim.fn.fnamemodify(vim.api.nvim_buf_get_name(0), ':p') ~= vim.fn.fnamemodify(file, ':p') then
+		vim.cmd.edit(vim.fn.fnameescape(file))
+	end
+	vim.wo.wrap = true
+	vim.wo.linebreak = true
+	-- the Ctrl-E split's prompt buffer: its filetype and completion, insert mode at the end of the
+	-- text (where a prompt continues), <C-f> / <C-b> for paths
+	require('KoalaVim.utils.ai.general').setup_prompt_buffer(vim.api.nvim_get_current_buf(), vim.api.nvim_get_current_win())
+	require('KoalaVim.utils.ai.bridge_editor').setup_prompt_pane()
+	vim.api.nvim_exec_autocmds('User', { pattern = 'KoalaEditPromptReady', modeline = false })
+end
+
 M._modes = {
+	['edit-prompt'] = edit_prompt_mode,
 	git = git_mode,
 	git_tree = git_tree_mode,
 	git_diff = git_diff_mode,

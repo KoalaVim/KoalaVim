@@ -430,9 +430,6 @@ local function setup_prompt_split(bufid, win_id)
 	vim.bo[bufid].filetype = 'sidekick_koala_prompt'
 	vim.api.nvim_feedkeys('G$a', 'n', false)
 
-	local Picker = require('sidekick.cli.picker')
-	local picker = Picker.get()
-
 	---@param items sidekick.context.Loc[]
 	local paste_to_buffer_cb = function(items)
 		local Loc = require('sidekick.cli.context.location')
@@ -458,14 +455,25 @@ local function setup_prompt_split(bufid, win_id)
 		end)
 	end
 
+	-- sidekick loads on the first pick, not with the prompt (the light edit-prompt pane)
+	local function pick(source)
+		local Picker = require('sidekick.cli.picker')
+		Picker.get().open(source, paste_to_buffer_cb, Picker.opts(source))
+	end
+
 	vim.keymap.set({ 'n', 'i' }, '<C-f>', function()
-		picker.open('files', paste_to_buffer_cb, Picker.opts('files'))
+		pick('files')
 	end, { buffer = bufid })
 
 	vim.keymap.set({ 'n', 'i' }, '<C-b>', function()
-		picker.open('buffers', paste_to_buffer_cb, Picker.opts('buffers'))
+		pick('buffers')
 	end, { buffer = bufid })
 end
+
+--- Make `bufid` (shown in `win_id`) a prompt buffer like the Ctrl-E split's: the
+--- `sidekick_koala_prompt` filetype (its completion sources), insert mode at the end of the text,
+--- and `<C-f>` / `<C-b>` to paste file and buffer paths. `kv --edit-prompt`'s light pane uses it.
+M.setup_prompt_buffer = setup_prompt_split
 
 ---@type { win: integer, row: number, col: number }?
 local _prompt_anchor = nil
@@ -1023,8 +1031,9 @@ end
 
 -- Marker the editor proxy looks for (as a substring) to exit without waiting on its FIFO
 local EDITOR_DONE = '__KOALA_EDITOR_DONE__'
--- Claude calls $EDITOR back within tens of ms of our Ctrl-G; this is the give-up point
-local RETURN_TIMEOUT_MS = 2000
+-- Claude usually calls $EDITOR back within tens of ms of our Ctrl-G, but the first call after it
+-- starts can come ~11 s late; this is the give-up point (matches agents-bridge's 15 s round trip)
+local RETURN_TIMEOUT_MS = 15000
 -- herdr key name (same syntax as `herdr agent send-keys <agent> ctrl+c` in herdr's docs)
 local HERDR_CTRL_G = 'ctrl+g'
 
@@ -1187,26 +1196,21 @@ local function claude_scratch(file, agent_pane)
 		end
 end
 
---- Open phase for Claude: edit a scratch copy and return at once, so Claude is released
---- and keeps rendering. The edited text goes back through a second `$EDITOR` call (see
---- `write_editor_return`), triggered by Ctrl-G when the split closes.
----@param file string
----@param agent_pane? string
----@return string
-local function open_claude_prompt(file, agent_pane)
+--- Edit `lines` in a prompt split on a scratch buffer (no file behind it), moving focus
+--- to this Neovim for the edit and back to the agent afterwards. `on_leave` runs when the
+--- split closes, with the edited lines.
+---@param lines string[]
+---@param agent_pane? string pane/terminal of an agent that lives outside this Neovim
+---@param on_leave fun(edited: string[], snapshot: string[], bufid: integer)
+---@return integer bufid
+local function open_prompt_scratch(lines, agent_pane, on_leave)
 	local restore_zoom = host_enter_editor(agent_pane)
 
 	local origin_win = vim.api.nvim_get_current_win()
 	local origin_mode = vim.fn.mode()
-	local target = editor_return_target(agent_pane, origin_win)
-
-	local ok, lines = pcall(vim.fn.readfile, file)
-	if not ok or #lines == 0 then
-		lines = { '' }
-	end
 	local snapshot = lines
 
-	-- Claude reads and may delete `file` once we return, so the buffer must not be backed by it
+	-- The text may be consumed and deleted elsewhere once we return, so the buffer must not be file-backed
 	local bufid = vim.api.nvim_create_buf(false, true)
 	vim.bo[bufid].bufhidden = 'wipe'
 	vim.api.nvim_buf_set_lines(bufid, 0, -1, false, lines)
@@ -1223,10 +1227,7 @@ local function open_claude_prompt(file, agent_pane)
 			buffer = bufid,
 			once = true,
 			callback = function()
-				local edited = vim.api.nvim_buf_get_lines(bufid, 0, -1, false)
-				if not vim.deep_equal(edited, snapshot) then
-					deliver_editor_return({ lines = edited, target = target })
-				end
+				on_leave(vim.api.nvim_buf_get_lines(bufid, 0, -1, false), snapshot, bufid)
 
 				if agent_pane then
 					-- off: stay in this Neovim, leaving the agent's pane as it is
@@ -1251,7 +1252,59 @@ local function open_claude_prompt(file, agent_pane)
 		})
 	end)
 
+	return bufid
+end
+M.open_prompt_scratch = open_prompt_scratch
+
+--- Open phase for Claude (fallback path, no prompt bridge): edit a scratch copy and
+--- return at once, so Claude is released and keeps rendering. The edited text goes back
+--- through a second `$EDITOR` call (see `write_editor_return`), triggered by Ctrl-G when
+--- the split closes.
+---@param file string
+---@param agent_pane? string
+---@return string
+local function open_claude_prompt(file, agent_pane)
+	local target = editor_return_target(agent_pane, vim.api.nvim_get_current_win())
+
+	local ok, lines = pcall(vim.fn.readfile, file)
+	if not ok or #lines == 0 then
+		lines = { '' }
+	end
+
+	open_prompt_scratch(lines, agent_pane, function(edited, snapshot)
+		if not vim.deep_equal(edited, snapshot) then
+			deliver_editor_return({ lines = edited, target = target })
+		end
+	end)
+
 	return EDITOR_DONE
+end
+
+--- Edit `file` in a pane of its own (`ai.mux.editor`) beside the agent, when configured
+--- and the agent lives in another pane. `on_close` runs instead of releasing `pipe`.
+---@param file string
+---@param pipe string
+---@param caller_pane? string
+---@param on_close? fun()
+---@return boolean opened
+local function open_pane_editor(file, pipe, caller_pane, on_close)
+	local conf = require('KoalaVim').conf
+	local mux_editor = conf and conf.ai and conf.ai.mux and conf.ai.mux.editor
+	local host = require('KoalaVim.utils.ai.host')
+	if not (mux_editor and host.agent_of(caller_pane)) then
+		return false
+	end
+	local kind = host.kind()
+	local editor = kind == 'herdr' and require('KoalaVim.utils.ai.mux_editor')
+		or kind == 'herdr_app' and require('KoalaVim.utils.ai.app_editor')
+	return editor and editor.open(file, pipe, caller_pane, mux_editor, on_close) or false
+end
+M.open_pane_editor = open_pane_editor
+
+--- The terminal window of a sidekick agent in this tabpage (the bridge presses keys there).
+---@return integer? win
+function M.sidekick_terminal_win()
+	return find_sidekick_terminal_win()
 end
 
 local function owned_herdr_session(pane_id)
@@ -1305,8 +1358,6 @@ end
 ---@param caller_pane? string pane (herdr) or terminal (herdr-app) the `$EDITOR` call came from
 ---@return string
 function M.open_editor_file(file, pipe, caller_pane)
-	local conf = require('KoalaVim').conf
-	local mux_editor = conf and conf.ai and conf.ai.mux and conf.ai.mux.editor
 	local host = require('KoalaVim.utils.ai.host')
 	-- An agent in another pane keeps focus there; move it to Neovim's pane and back on close
 	local agent_pane = host.agent_of(caller_pane)
@@ -1318,22 +1369,15 @@ function M.open_editor_file(file, pipe, caller_pane)
 	end
 
 	-- The edit itself: in its own mux pane (`ai.mux.editor`), else in a split of this Neovim
-	if mux_editor and agent_pane then
-		local kind = host.kind()
-		local editor = kind == 'herdr' and require('KoalaVim.utils.ai.mux_editor')
-			or kind == 'herdr_app' and require('KoalaVim.utils.ai.app_editor')
-		if editor then
-			local edit_file, on_close = file, nil
-			if claude then
-				edit_file, on_close = claude_scratch(file, agent_pane)
-			end
-			if editor.open(edit_file, pipe, caller_pane, mux_editor, on_close) then
-				return claude and EDITOR_DONE or ''
-			end
-			if edit_file ~= file then
-				os.remove(edit_file)
-			end
-		end
+	local edit_file, on_close = file, nil
+	if claude and agent_pane then
+		edit_file, on_close = claude_scratch(file, agent_pane)
+	end
+	if open_pane_editor(edit_file, pipe, caller_pane, on_close) then
+		return claude and EDITOR_DONE or ''
+	end
+	if edit_file ~= file then
+		os.remove(edit_file)
 	end
 
 	if claude then

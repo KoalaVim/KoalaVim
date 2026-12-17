@@ -9,6 +9,44 @@ set -euo pipefail
 # Looking like gedit keeps Claude's conversation on screen while the prompt is edited
 # in Neovim. Unlike `code`/`subl`, gedit gets no extra `-g file:line` arguments.
 
+# agents-bridge, when it is running: its `bridge.json` (in the bridge's state dir) holds the
+# `editor` value, `<path to agents-bridge> editor`. Hand the call to it. The bridge routes the edit
+# to the Neovim that hosts this agent (KoalaVim.utils.ai.bridge_editor) and the text comes back as
+# the agent's next $EDITOR call, so nothing here waits. When no Neovim is subscribed for the agent,
+# the bridge is down or the agent runs outside a herdr pane, `agents-bridge editor` runs
+# AGENTS_BRIDGE_FALLBACK_EDITOR instead: this proxy again, with KOALA_EDITOR_NO_BRIDGE=1, which
+# takes the Neovim path below. Without a bridge.json the proxy behaves as it always has.
+# Opt out with KOALA_EDITOR_NO_BRIDGE=1 (or any value but 0).
+if [[ -z "${KOALA_EDITOR_NO_BRIDGE:-}" || "${KOALA_EDITOR_NO_BRIDGE}" == 0 ]]; then
+	# The bridge's state dir (agents-bridge SPEC 4.1)
+	if [[ -n "${AGENTS_BRIDGE_DIR:-}" ]]; then
+		bridge_dir=$AGENTS_BRIDGE_DIR
+	elif [[ "$(uname -s)" == Darwin ]]; then
+		bridge_dir="$HOME/Library/Application Support/agents-bridge"
+	else
+		bridge_dir="${XDG_STATE_HOME:-$HOME/.local/state}/agents-bridge"
+	fi
+	if [[ -r "$bridge_dir/bridge.json" ]]; then
+		# the JSON string's value, unescaped: a path with spaces comes quoted (`"\"/a b/agents-bridge\" editor"`)
+		bridge_editor=$(sed -nE 's/.*"editor"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' "$bridge_dir/bridge.json" 2>/dev/null | head -n 1 | sed -e 's/\\"/"/g' -e 's/\\\\/\\/g') || bridge_editor=""
+		# its first word is the program: a double-quoted path, or up to the first space
+		if [[ "$bridge_editor" == \"* ]]; then
+			bridge_bin=${bridge_editor#\"}
+			bridge_bin=${bridge_bin%%\"*}
+		else
+			bridge_bin=${bridge_editor%% *}
+		fi
+		if [[ -n "$bridge_editor" && -x "$bridge_bin" ]]; then
+			self=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)/$(basename "${BASH_SOURCE[0]}")
+			printf -v AGENTS_BRIDGE_FALLBACK_EDITOR 'KOALA_EDITOR_NO_BRIDGE=1 %q' "$self"
+			export AGENTS_BRIDGE_FALLBACK_EDITOR
+			# the value is a command line (SPEC 10.6): run it through the shell, the file and any
+			# `+<line>` the agent passes follow it
+			exec sh -c "$bridge_editor \"\$@\"" sh "$@"
+		fi
+	fi
+fi
+
 # Where this call comes from: a herdr pane, or a Herdr app (herdr-core) terminal.
 caller=""
 socket_key=""

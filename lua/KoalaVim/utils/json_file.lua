@@ -1,6 +1,12 @@
 local M = {}
 
-local health = require('KoalaVim.health')
+-- Not required up front: `health` needs fidget, which is not on the runtimepath yet while lazy.nvim
+-- parses the plugin specs (`KoalaVim.spec` reads the config then).
+local health = setmetatable({}, {
+	__index = function(_, key)
+		return require('KoalaVim.health')[key]
+	end,
+})
 
 local function _create_default_file(file, default_content)
 	vim.fn.mkdir(vim.fs.dirname(file), 'p')

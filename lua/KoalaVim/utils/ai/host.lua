@@ -266,23 +266,36 @@ function M.focus(id)
 	end
 end
 
+-- agents-bridge's abstract keys (SPEC 8.8) as herdr and herdr-app name them
+local HERDR_KEYS = { editor = 'ctrl+g', enter = 'enter' }
+local APP_KEYS = { editor = 'ctrl-g', enter = 'enter' }
+
+--- Press an agents-bridge key (`editor`: Ctrl-G, `enter`) in an agent's pane/terminal.
+---@param id string
+---@param key 'editor'|'enter'
+---@param kind? 'herdr'|'herdr_app' defaults to the host Neovim runs in
+---@return boolean sent
+function M.press(id, key, kind)
+	kind = kind or M.kind()
+	if kind == 'herdr' and HERDR_KEYS[key] then
+		return (pcall(vim.system, { 'herdr', 'pane', 'send-keys', id, HERDR_KEYS[key] }))
+	elseif kind == 'herdr_app' and APP_KEYS[key] then
+		return (
+			pcall(app_do, 'terminal.send_key', { terminal = id, keys = APP_KEYS[key] }, function()
+				-- not shown in the window: the core presses it after a quiet moment
+				vim.system({ 'hc', 'keys', id, HERDR_KEYS[key] })
+			end)
+		)
+	end
+	return false
+end
+
 --- Press Ctrl-G in an agent's pane/terminal, so it opens `$EDITOR`.
 ---@param id string
 ---@param kind? 'herdr'|'herdr_app' defaults to the host Neovim runs in
 ---@return boolean sent
 function M.send_ctrl_g(id, kind)
-	kind = kind or M.kind()
-	if kind == 'herdr' then
-		return (pcall(vim.system, { 'herdr', 'pane', 'send-keys', id, 'ctrl+g' }))
-	elseif kind == 'herdr_app' then
-		return (
-			pcall(app_do, 'terminal.send_key', { terminal = id, keys = 'ctrl-g' }, function()
-				-- not shown in the window: the core presses it after a quiet moment
-				vim.system({ 'hc', 'keys', id, 'ctrl+g' })
-			end)
-		)
-	end
-	return false
+	return M.press(id, 'editor', kind)
 end
 
 --- Move focus from the agent to Neovim before editing. Hosts keep a tab zoomed when focus

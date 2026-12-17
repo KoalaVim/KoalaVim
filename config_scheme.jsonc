@@ -97,6 +97,17 @@
                     "type": "string",
                     "enum": ["auto-vertical", "auto-horizontal"]
                 },
+                "edit_prompt": {
+                    "description": "Light start for `kv --edit-prompt` (KOALA_MODE=edit-prompt), which edits an agent's prompt in a pane beside it",
+                    "type": "object",
+                    "properties": {
+                        "eager": {
+                            "description": "Plugins (by lazy.nvim name) that load as they normally do in the light start. Every other KoalaVim plugin loads on demand: through its keys, commands or filetypes, and its events are dropped. Read from the default, user and env .kvim.conf (not the repo's).",
+                            "type": "array",
+                            "items": { "type": "string" }
+                        }
+                    }
+                },
                 "inline_float": {
                     "description": "Settings for the inline-float edit prompt window",
                     "type": "object",

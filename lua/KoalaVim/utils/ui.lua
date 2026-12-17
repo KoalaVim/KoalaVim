@@ -461,8 +461,9 @@ function M.setup_lualine(is_half, opts)
 			lualine_y = lualine_y,
 			lualine_z = lualine_z,
 		},
-		winbar = winbar,
-		inactive_winbar = inactive_winbar,
+		-- the light edit-prompt pane (`kv --edit-prompt`) is one buffer: no winbar
+		winbar = vim.env.KOALA_MODE ~= 'edit-prompt' and winbar or {},
+		inactive_winbar = vim.env.KOALA_MODE ~= 'edit-prompt' and inactive_winbar or {},
 	})
 end
 

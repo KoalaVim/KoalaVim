@@ -98,11 +98,14 @@ function M.verify(opts_tbl)
 	return _verify(opts_tbl, nil)
 end
 
-function M.load()
+--- The merged config, without making it `require('KoalaVim').conf`.
+---@param opts? { repo?: boolean } `repo = false` leaves out the repo's `.kvim.conf` (finding it runs git)
+---@return table
+function M.load_layers(opts)
 	local default = json_file.load(M.get_kvim_conf(), false)
 	local user = json_file.load(M.get_user_conf(), true)
 	local env = json_file.load(M.get_env_conf(), false) -- optional, never auto-created
-	local repo = json_file.load(M.get_repo_conf(), false)
+	local repo = (opts and opts.repo == false) and {} or json_file.load(M.get_repo_conf(), false)
 	-- Normalize each layer before merging so legacy settings preserve layer
 	-- precedence, and an explicit mux.split wins within the same layer.
 	for _, layer in ipairs({ default, user, env, repo }) do
@@ -116,7 +119,11 @@ function M.load()
 	end
 	-- Precedence (lowest -> highest): defaults < user < env < repo
 	-- 'keep' means the leftmost argument wins, so the order below is reversed.
-	local conf = vim.tbl_deep_extend('keep', repo, env, user, default)
+	return vim.tbl_deep_extend('keep', repo, env, user, default)
+end
+
+function M.load()
+	local conf = M.load_layers()
 
 	-- TODO: show config verification warnings in the dashboard
 	-- _verify(conf, '')
