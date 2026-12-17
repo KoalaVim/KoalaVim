@@ -33,6 +33,8 @@ local HOLD_DEBOUNCE_MS = 2000
 ---@field on_finished? fun(ok: boolean) the prompt pane: called once the fill is delivered or failed
 
 local edits = {} ---@type table<string, KoalaVim.BridgeEdit>
+--- The light edit-prompt pane (`kv --edit-prompt`), when this Neovim is one
+local pane = nil ---@type { agent?: string, bufid: integer, edit?: KoalaVim.BridgeEdit, closing?: boolean, ready?: string, done?: string, direct_marker?: string, answered?: boolean }?
 -- The last terminal an edit was started from, per agent: where `driver.press` goes
 local chans = {} ---@type table<string, integer>
 local started = false
@@ -556,7 +558,9 @@ end
 --   client as `editor.open` and releases the agent. The text shown follows the draft the web composer
 --   also edits (the same sync as a prompt split), and closing it sends `agent.fill`, then quits.
 
-local pane = nil ---@type { agent?: string, bufid: integer, edit?: KoalaVim.BridgeEdit, closing?: boolean, ready?: string, done?: string, direct_marker?: string, answered?: boolean }?
+pane = nil
+
+local ask_for_edit
 
 --- Write one line to a FIFO without ever blocking on it: nobody reading is fine.
 ---@param fifo? string
@@ -656,6 +660,36 @@ local function on_quit()
 	finish(edit, text)
 end
 
+--- `kv` returned to the agent at once (`KOALA_EDIT_PROMPT_ASK`, the bridge's `editor` command):
+--- run it now for the agent on our copy of the prompt, so the bridge sends this pane the edit
+--- (`editor.open`, with the draft-or-box text). If that fails, edit the copy as the agent's
+--- prompt anyway: closing still sends it with `agent.fill`.
+ask_for_edit = function()
+	local ask = set(vim.env.KOALA_EDIT_PROMPT_ASK)
+	if not ask or not pane or pane.edit then
+		return
+	end
+	local file = vim.api.nvim_buf_get_name(pane.bufid)
+	local agent = pane.agent
+	local t0 = vim.uv.hrtime()
+	vim.system(
+		{ 'sh', '-c', ask .. ' "$@"', 'sh', file },
+		{ env = { AGENTS_BRIDGE_AGENT = agent, AGENTS_BRIDGE_FALLBACK_EDITOR = 'false' }, stdin = false },
+		vim.schedule_wrap(function(out)
+			log('prompt pane asked the bridge for the edit agent=%s: exit %d in %d ms', agent, out.code, (vim.uv.hrtime() - t0) / 1e6)
+			-- `opened` (exit 0): the bridge sent editor.open first, on the other connection; give it
+			-- a moment to land before editing the copy on our own
+			vim.defer_fn(function()
+				if pane and not pane.edit and vim.api.nvim_buf_is_valid(pane.bufid) then
+					log('prompt pane: no editor.open from the bridge; editing the copy as the prompt')
+					local text = table.concat(vim.api.nvim_buf_get_lines(pane.bufid, 0, -1, false), '\n')
+					M.on_prompt_pane_open(agent, { text = text })
+				end
+			end, out.code == 0 and 500 or 0)
+		end)
+	)
+end
+
 --- Join the bridge for the pane's agent, then tell `kv` (`ready`).
 local function join_bridge()
 	local agent = pane.agent
@@ -677,6 +711,7 @@ local function join_bridge()
 		log('prompt pane joined the bridge agent=%s (agent.ops %s): ready', agent, res.ok and 'ok' or 'failed')
 		pane.answered = true
 		signal(pane.ready, 'ready')
+		ask_for_edit()
 	end)
 end
 
