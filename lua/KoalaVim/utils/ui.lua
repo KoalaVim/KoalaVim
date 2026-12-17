@@ -119,6 +119,27 @@ local function get_codediff_path()
 	return path
 end
 
+--- `kv --edit-prompt`: the git branch of the folder the agent runs in (Neovim's cwd), read once
+local _edit_prompt_branch
+local function edit_prompt_branch()
+	if _edit_prompt_branch == nil then
+		local out = vim.system({ 'git', 'branch', '--show-current' }, { cwd = vim.fn.getcwd(), text = true }):wait()
+		_edit_prompt_branch = out.code == 0 and vim.trim(out.stdout or '') or ''
+	end
+	return _edit_prompt_branch
+end
+
+--- `kv --edit-prompt`: "Claude prompt" for the agent's temp file (`claude-prompt-<id>.md`) instead
+--- of its path, with the modified mark; nil for any other buffer
+local function edit_prompt_name()
+	if vim.env.KOALA_MODE ~= 'edit-prompt' or vim.bo.filetype ~= 'sidekick_koala_prompt' then
+		return nil
+	end
+	local agent = vim.fn.expand('%:t'):match('^(%a+)%-prompt')
+	local name = agent and (agent:sub(1, 1):upper() .. agent:sub(2) .. ' prompt') or 'Prompt'
+	return vim.bo.modified and (name .. ' [+]') or name
+end
+
 function M.setup_lualine(is_half, opts)
 	if vim.g.koala_mux_editor then
 		vim.opt.laststatus = 0
@@ -179,6 +200,10 @@ function M.setup_lualine(is_half, opts)
 	else
 		lualine_a = { { 'mode', separator = { left = '' } } }
 		lualine_b = { { 'branch', icon = '' }, 'diff', diagnostics_section }
+		if vim.env.KOALA_MODE == 'edit-prompt' then
+			-- the prompt file is a temp file outside any repo: show the agent's folder's branch
+			lualine_b = { { edit_prompt_branch, icon = '' } }
+		end
 		lualine_y = y_section
 		lualine_z = {
 			{ 'filetype', padding = 0, separator = ' ' },
@@ -330,7 +355,7 @@ function M.setup_lualine(is_half, opts)
 					shorting_target = 0,
 					icon = '',
 					fmt = function(str)
-						return get_codediff_path() or str
+						return get_codediff_path() or edit_prompt_name() or str
 					end,
 				},
 			},
@@ -453,6 +478,10 @@ function M.setup_lualine(is_half, opts)
 				},
 				{
 					get_current_lsp_server_name,
+					-- no language server on a prompt: say nothing rather than "n/a"
+					cond = function()
+						return vim.env.KOALA_MODE ~= 'edit-prompt' or get_current_lsp_server_name() ~= 'n/a'
+					end,
 					icon = gen_info_string(nil, ' LSP:', icons_only),
 					padding = { left = 0, right = 1 },
 					separator = info_seperator,
