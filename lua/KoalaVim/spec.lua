@@ -2,8 +2,9 @@ local M = {}
 
 -- `KOALA_MODE=edit-prompt` (`kv --edit-prompt`): the light start for editing an agent's prompt.
 -- Only the plugins in `ai.edit_prompt.eager` (the theme, which-key, completion, autopairs,
--- markdown editing, the statusline, noice and dressing) keep their own load settings. Every other KoalaVim plugin becomes `lazy` and
--- loses its `event`, so it stays installed and loads through its `keys`, `cmd` or `ft`, or when
+-- markdown editing, the statusline, noice, dressing and snacks) keep their own load settings.
+-- snacks must be eager: its notifier sets `vim.notify`, and loaded later it overrides noice's.
+-- Every other KoalaVim plugin becomes `lazy` and loses its `event`, so it stays installed and loads through its `keys`, `cmd` or `ft`, or when
 -- something requires it. The person's own specs (the env's `plugins/`) are not touched.
 
 -- Used when `ai.edit_prompt.eager` is not set
@@ -19,6 +20,7 @@ local DEFAULT_EAGER = {
 	'lualine.nvim',
 	'noice.nvim',
 	'dressing.nvim',
+	'snacks.nvim',
 }
 
 ---@return boolean
