@@ -283,7 +283,18 @@ table.insert(M, {
 					},
 					path = {
 						score_offset = 5,
-						opts = { trailing_slash = true, label_trailing_slash = true },
+						opts = {
+							trailing_slash = true,
+							label_trailing_slash = true,
+							-- An agent's prompt is a temp file: `./` there means the agent's folder
+							-- (Neovim's cwd), not the temp dir the file is in
+							get_cwd = function(ctx)
+								if vim.bo[ctx.bufnr].filetype == 'sidekick_koala_prompt' then
+									return vim.fn.getcwd()
+								end
+								return vim.fn.expand(('#%d:p:h'):format(ctx.bufnr))
+							end,
+						},
 					},
 					agents_skills = compat(
 						'agents_skills',
