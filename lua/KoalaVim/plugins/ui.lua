@@ -299,6 +299,11 @@ table.insert(M, {
 		if vim.env['KOALA_NO_NOICE'] then
 			return false
 		end
+		-- The markdown viewer's composer (claude-markdown-viewer, vim mode) draws the command line and
+		-- messages itself, and noice warns about every such GUI at each start
+		if vim.g.mdp_composer then
+			return false
+		end
 		return true
 	end,
 	event = 'VeryLazy',
